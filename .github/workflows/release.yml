@@ -1,0 +1,44 @@
+name: Release
+
+# Publishes the public packages (@detektive/schema, @detektive/llm,
+# @detektive/cli) to npm when a vX.Y.Z tag is pushed. Private packages
+# (server, web, ee) are skipped automatically.
+#
+# Requires an NPM_TOKEN repository secret with publish rights to the
+# @detektive npm scope. Until that exists, this workflow will fail at the
+# publish step — everything before it (build) still validates the release.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Publish to npm
+        run: pnpm publish -r --access public --no-git-checks --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

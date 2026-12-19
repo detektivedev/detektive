@@ -1,0 +1,32 @@
+version: 2
+updates:
+  # JavaScript/TypeScript deps across the whole pnpm workspace.
+  - package-ecosystem: "npm"
+    directories:
+      - "/"
+      - "/packages/*"
+      - "/apps/*"
+      - "/ee"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+    # Group low-risk updates into one PR to avoid the Dependabot "noise machine".
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Keep the GitHub Actions used by our workflows current.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "ci"
+    groups:
+      actions:
+        patterns:
+          - "*"

@@ -1,0 +1,12 @@
+{
+  "name": "@detektive/ee",
+  "version": "0.0.0",
+  "description": "Detektive Enterprise Edition features. NOT licensed under Apache-2.0 — see ee/LICENSE.",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "echo \"(ee) nothing to build yet\"",
+    "typecheck": "echo \"(ee) nothing to typecheck yet\""
+  }
+}

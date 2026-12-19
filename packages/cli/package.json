@@ -1,0 +1,30 @@
+{
+  "name": "@detektive/cli",
+  "version": "0.0.0",
+  "description": "Detektive CLI — the open, high-signal AI code reviewer (BYO-key).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "detektive": "./dist/index.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@detektive/llm": "workspace:*",
+    "@detektive/schema": "workspace:*",
+    "commander": "^15.1.0",
+    "picocolors": "^1.1.1",
+    "simple-git": "^4.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

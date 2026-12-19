@@ -1,0 +1,17 @@
+Detektive Enterprise Edition (EE) License
+=========================================
+
+Copyright (c) Detektive.
+
+The contents of this `ee/` directory are NOT licensed under the Apache License,
+Version 2.0 that governs the rest of this repository. They are a commercial,
+source-available component.
+
+You may read this source. You may NOT use, copy, modify, or distribute it in
+production, or activate the features it enables, without a valid Detektive
+Enterprise license key.
+
+All other rights are reserved. Contact the Detektive team for commercial terms.
+
+This is a placeholder notice for scaffolding. Replace it with the final,
+lawyer-reviewed Enterprise Edition license before the first public release.

@@ -1,0 +1,12 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+  - "ee"
+
+# Native build scripts are blocked by default; approve only what's needed.
+# esbuild backs tsx (server) and @angular/build (web); the rest are optional.
+allowBuilds:
+  "@parcel/watcher": false
+  esbuild: true
+  lmdb: false
+  msgpackr-extract: false

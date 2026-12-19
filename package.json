@@ -1,0 +1,22 @@
+{
+  "name": "detektive-monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Detektive — the open, high-signal AI code reviewer.",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@11.5.2",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.17",
+    "typescript": "^7.1.2"
+  }
+}

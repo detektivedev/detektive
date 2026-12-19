@@ -17,6 +17,6 @@
   },
   "devDependencies": {
     "turbo": "^2.11.17",
-    "typescript": "^7.1.2"
+    "typescript": "^7.0.2"
   }
 }

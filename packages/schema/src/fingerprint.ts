@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
+import { createHash } from 'node:crypto';
 
 /** Collapse whitespace so trivial reformatting doesn't change the fingerprint. */
 export function normalizeCode(code: string): string {
-  return code.replace(/\s+/g, " ").trim();
+  return code.replace(/\s+/g, ' ').trim();
 }
 
 export interface FingerprintInput {
@@ -20,12 +20,12 @@ export interface FingerprintInput {
  * number, so a suppression survives edits that move the code around.
  */
 export function computeFingerprint(input: FingerprintInput): string {
-  return createHash("sha256")
+  return createHash('sha256')
     .update(input.rule)
-    .update("\u0000")
+    .update('\u0000')
     .update(input.path)
-    .update("\u0000")
+    .update('\u0000')
     .update(normalizeCode(input.code))
-    .digest("hex")
+    .digest('hex')
     .slice(0, 32);
 }

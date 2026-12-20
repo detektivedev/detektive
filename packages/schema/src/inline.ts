@@ -13,8 +13,7 @@ export interface InlineDisable {
   nextLine: boolean;
 }
 
-const DISABLE_RE =
-  /detektive-(disable-next-line|disable)\s+([^\s:]+)\s*:\s*(\S.*?)\s*$/;
+const DISABLE_RE = /detektive-(disable-next-line|disable)\s+([^\s:]+)\s*:\s*(\S.*?)\s*$/;
 
 /** Parse a single source line; returns null if it carries no Detektive directive. */
 export function parseInlineDisable(line: string): InlineDisable | null {
@@ -23,7 +22,7 @@ export function parseInlineDisable(line: string): InlineDisable | null {
   const [, kind, rule, reason] = match;
   if (!kind || !rule || !reason) return null;
   return {
-    nextLine: kind === "disable-next-line",
+    nextLine: kind === 'disable-next-line',
     rule,
     reason,
   };

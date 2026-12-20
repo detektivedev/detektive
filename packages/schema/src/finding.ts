@@ -1,19 +1,19 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 /** Top-level severity buckets shown in the PR. */
-export const Severity = z.enum(["bug", "security", "maintainability", "nit"]);
+export const Severity = z.enum(['bug', 'security', 'maintainability', 'nit']);
 export type Severity = z.infer<typeof Severity>;
 
 /** Finer-grained classification, optional. */
 export const Category = z.enum([
-  "correctness",
-  "security",
-  "performance",
-  "maintainability",
-  "style",
-  "test",
-  "docs",
-  "other",
+  'correctness',
+  'security',
+  'performance',
+  'maintainability',
+  'style',
+  'test',
+  'docs',
+  'other',
 ]);
 export type Category = z.infer<typeof Category>;
 

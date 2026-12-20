@@ -3,6 +3,12 @@
   "singleQuote": true,
   "overrides": [
     {
+      "files": ["*.yml", "*.yaml"],
+      "options": {
+        "singleQuote": false
+      }
+    },
+    {
       "files": "*.html",
       "options": {
         "parser": "angular"

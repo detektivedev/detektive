@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build:
-    name: build · typecheck · test
+    name: lint · build · typecheck · test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,8 +29,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check formatting
+        run: pnpm format:check
+
       - name: Build
         run: pnpm build
+
+      # Type-aware lint resolves workspace packages through their built output.
+      - name: Lint
+        run: pnpm lint
 
       - name: Typecheck
         run: pnpm typecheck

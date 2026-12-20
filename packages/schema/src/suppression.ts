@@ -1,7 +1,7 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 /** How broadly a learned suppression applies. */
-export const SuppressionScope = z.enum(["finding", "path", "repo"]);
+export const SuppressionScope = z.enum(['finding', 'path', 'repo']);
 export type SuppressionScope = z.infer<typeof SuppressionScope>;
 
 /**
@@ -17,7 +17,7 @@ export const Suppression = z.object({
   reason: z.string(),
   author: z.string(),
   prUrl: z.string().optional(),
-  scope: SuppressionScope.default("finding"),
+  scope: SuppressionScope.default('finding'),
   /** When scope is "path": the glob the suppression covers. */
   pathGlob: z.string().optional(),
   createdAt: z.string(),

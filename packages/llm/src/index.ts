@@ -6,13 +6,13 @@
  * Anthropic / OpenAI / Google (bring-your-own-key), and can be swapped for
  * another backing SDK without touching review code.
  */
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { createOpenAI } from "@ai-sdk/openai";
-import { generateObject, generateText, type LanguageModel } from "ai";
-import type { z } from "zod";
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText, Output, type LanguageModel } from 'ai';
+import type { z } from 'zod';
 
-export type ProviderName = "anthropic" | "openai" | "google";
+export type ProviderName = 'anthropic' | 'openai' | 'google';
 
 export interface HarnessConfig {
   /** Which provider to route to. */
@@ -24,9 +24,9 @@ export interface HarnessConfig {
 }
 
 const ENV_KEYS: Record<ProviderName, string> = {
-  anthropic: "ANTHROPIC_API_KEY",
-  openai: "OPENAI_API_KEY",
-  google: "GOOGLE_GENERATIVE_AI_API_KEY",
+  anthropic: 'ANTHROPIC_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  google: 'GOOGLE_GENERATIVE_AI_API_KEY',
 };
 
 function resolveModel(config: HarnessConfig): LanguageModel {
@@ -37,13 +37,18 @@ function resolveModel(config: HarnessConfig): LanguageModel {
     );
   }
   switch (config.provider) {
-    case "anthropic":
+    case 'anthropic':
       return createAnthropic({ apiKey })(config.model);
-    case "openai":
+    case 'openai':
       return createOpenAI({ apiKey })(config.model);
-    case "google":
+    case 'google':
       return createGoogleGenerativeAI({ apiKey })(config.model);
   }
+}
+
+/** Omit `instructions` entirely when unset (required by exactOptionalPropertyTypes). */
+function instructions(system: string | undefined): { instructions?: string } {
+  return system === undefined ? {} : { instructions: system };
 }
 
 export interface CompleteOptions {
@@ -73,12 +78,17 @@ export function createHarness(config: HarnessConfig): Harness {
   return {
     config,
     async text({ system, prompt }) {
-      const { text } = await generateText({ model, system, prompt });
+      const { text } = await generateText({ model, ...instructions(system), prompt });
       return text;
     },
     async object<T>({ system, prompt, schema }: StructuredOptions<T>) {
-      const { object } = await generateObject({ model, system, prompt, schema });
-      return object;
+      const { output } = await generateText({
+        model,
+        ...instructions(system),
+        prompt,
+        output: Output.object({ schema }),
+      });
+      return output;
     },
   };
 }

@@ -40,6 +40,40 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
 
+  // @detektive/schema browser-safe contract rules.
+  {
+    files: ['packages/schema/src/**/*.ts'],
+    ignores: ['packages/schema/src/node/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['node:*'],
+              message:
+                'Keep @detektive/schema browser-safe. Put Node-only helpers under packages/schema/src/node/.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.property.name='int'][callee.object.callee.property.name='number']",
+          message:
+            'Use Zod v4 z.int32() or z.int64() so OpenAPI emits explicit integer format (OWASP API4).',
+        },
+        {
+          selector: "CallExpression[callee.property.name='int'][callee.object.name='z']",
+          message:
+            'Use Zod v4 z.int32() or z.int64() so OpenAPI emits explicit integer format (OWASP API4).',
+        },
+      ],
+    },
+  },
+
   // Angular app.
   {
     files: ['apps/web/**/*.ts'],

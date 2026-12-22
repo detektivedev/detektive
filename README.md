@@ -47,6 +47,7 @@ Angular (dashboard) · Vercel AI SDK (BYO-key, multi-provider).
 
 ```bash
 pnpm install
+pnpm dev           # run server, web, and package watchers together
 pnpm build         # build all packages
 pnpm typecheck     # typecheck all packages
 pnpm --filter @detektive/cli dev -- review --help

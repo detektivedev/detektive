@@ -6,13 +6,16 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "openapi:export": "node dist/export-openapi.js",
     "start": "node dist/index.js"
   },
   "dependencies": {
     "@detektive/schema": "workspace:*",
     "@hono/node-server": "^2.1.4",
-    "@hono/zod-validator": "^0.9.1",
+    "@hono/zod-openapi": "^1.6.4",
     "hono": "^5.0.0",
     "zod": "^4.6.7"
   },

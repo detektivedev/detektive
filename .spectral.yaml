@@ -1,0 +1,51 @@
+extends:
+  - spectral:oas
+  - "@stoplight/spectral-owasp-ruleset"
+
+rules:
+  # Enforce URL versioning (/v1/...) on all documented API routes.
+  detektive-versioned-paths:
+    description: Documented API paths must start with /v{n}/.
+    severity: error
+    given: $.paths.*~
+    then:
+      function: pattern
+      functionOptions:
+        match: "^/v[0-9]+/"
+
+  # Enforce RFC 9457 application/problem+json on every 4xx/5xx response.
+  detektive-rfc9457-errors:
+    description: All 4xx/5xx responses must use application/problem+json (RFC 9457).
+    severity: error
+    given: $.paths.*.*.responses[?(@property.match(/^[45][0-9]{2}$/))].content
+    then:
+      field: application/problem+json
+      function: truthy
+
+  # Enforce camelCase property names across all schemas.
+  detektive-camel-case-properties:
+    description: JSON schema property names must be camelCase.
+    severity: error
+    given: $..properties.*~
+    then:
+      function: casing
+      functionOptions:
+        type: camel
+
+  # Require operationId on every operation for clean SDK/client generation.
+  detektive-operation-id:
+    description: Every operation must define an operationId.
+    severity: error
+    given: $.paths.*[get,post,put,patch,delete]
+    then:
+      field: operationId
+      function: truthy
+
+  # Calibrated OWASP overrides:
+  # - Free-form text fields (messages, diffs, rationales, titles) are length-bounded
+  #   via owasp:api4:2023-string-limit (still enforced as error) rather than regex-restricted.
+  owasp:api4:2023-string-restricted: off
+  # - Re-enable once rate-limiting middleware emits IETF RateLimit-* headers on responses.
+  owasp:api4:2023-rate-limit: off
+  # - CORS is applied by HTTP middleware when an Origin header is present, not per-operation docs.
+  owasp:api8:2023-define-cors-origin: off

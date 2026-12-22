@@ -32,18 +32,67 @@ rules:
       functionOptions:
         type: camel
 
-  # Require operationId on every operation for clean SDK/client generation.
+  # Require operationId on every operation (including HTTP QUERY in OpenAPI 3.2).
   detektive-operation-id:
     description: Every operation must define an operationId.
     severity: error
-    given: $.paths.*[get,post,put,patch,delete]
+    given: $.paths.*[get,post,put,patch,delete,query]
     then:
       field: operationId
       function: truthy
 
+  # Require security on every operation (including HTTP QUERY in OpenAPI 3.2).
+  detektive-operation-security:
+    description: Every documented API operation must declare a security requirement.
+    severity: error
+    given: $.paths.*[get,post,put,patch,delete,query]
+    then:
+      field: security
+      function: truthy
+
+  # OpenAPI 3.2 equivalents of OWASP API4 schema rules (spectral-owasp-ruleset's
+  # built-in versions are currently scoped to oas3_0/oas3_1 formats only).
+  detektive-string-max-length:
+    description: Non-enum/non-const string schemas must specify maxLength (OWASP API4).
+    severity: error
+    given: $..[?(@.type == "string" && !@.enum && !@.const)]
+    then:
+      field: maxLength
+      function: defined
+
+  detektive-array-max-items:
+    description: Array schemas must specify maxItems (OWASP API4).
+    severity: error
+    given: $..[?(@.type == "array")]
+    then:
+      field: maxItems
+      function: defined
+
+  detektive-integer-format:
+    description: Integer schemas must specify int32 or int64 format (OWASP API4).
+    severity: error
+    given: $..[?(@.type == "integer" && !@.const)]
+    then:
+      field: format
+      function: enumeration
+      functionOptions:
+        values:
+          - int32
+          - int64
+
+  detektive-integer-bounds:
+    description: Integer schemas must specify minimum and maximum bounds (OWASP API4).
+    severity: error
+    given: $..[?(@.type == "integer" && !@.const)]
+    then:
+      - field: minimum
+        function: defined
+      - field: maximum
+        function: defined
+
   # Calibrated OWASP overrides:
   # - Free-form text fields (messages, diffs, rationales, titles) are length-bounded
-  #   via owasp:api4:2023-string-limit (still enforced as error) rather than regex-restricted.
+  #   via detektive-string-max-length rather than regex-restricted.
   owasp:api4:2023-string-restricted: off
   # - Re-enable once rate-limiting middleware emits IETF RateLimit-* headers on responses.
   owasp:api4:2023-rate-limit: off

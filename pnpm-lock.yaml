@@ -17,6 +17,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.17.0)
+      '@redocly/cli':
+        specifier: ^2.98.0
+        version: 2.98.0
       '@stoplight/spectral-cli':
         specifier: ^6.17.1
         version: 6.17.1
@@ -50,6 +53,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@asteasolutions/zod-to-openapi':
+        specifier: ^9.3.0
+        version: 9.3.0(zod@4.6.7)
       '@detektive/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -1573,6 +1579,11 @@ packages:
   '@parcel/watcher@2.6.0':
     resolution: {integrity: sha512-7FNeNl8NCE7aINx7WXiKQrPYZWC/hvrTsmk6zmxbI7LTXE7hVek/n8AfVgpe2y82zl3w0HvCHN0bVKMBoJcC0w==}
     engines: {node: '>= 10.0.0'}
+
+  '@redocly/cli@2.98.0':
+    resolution: {integrity: sha512-06PxK6szK4CGsiy9xQbju5EGxvVl4mUsiOkmiLzjsE8zEk9Qq5NP1B9TN8nMad0R0bsA02jTvZJt5I8Z/4BXrA==}
+    engines: {node: '>=22.13.0', npm: '>=10'}
+    hasBin: true
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
@@ -5494,6 +5505,8 @@ snapshots:
       '@parcel/watcher-linux-x64-musl': 2.6.0
       '@parcel/watcher-win32-arm64': 2.6.0
       '@parcel/watcher-win32-x64': 2.6.0
+
+  '@redocly/cli@2.98.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true

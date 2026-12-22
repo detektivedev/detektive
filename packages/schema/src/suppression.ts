@@ -83,7 +83,7 @@ export const CreateSuppressionRequest = SuppressionBase.omit({
   });
 export type CreateSuppressionRequest = z.infer<typeof CreateSuppressionRequest>;
 
-/** POST /v1/suppressions/lookup — batch-checked at review time before posting. */
+/** QUERY /v1/suppressions (and POST /v1/suppressions/lookup fallback) — batch-checked at review time before posting. */
 export const SuppressionLookupRequest = z
   .object({
     repoId: EntityId.describe('Repository identifier to check suppressions against.'),

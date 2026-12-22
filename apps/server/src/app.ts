@@ -1,3 +1,4 @@
+import { OpenApiGeneratorV32 } from '@asteasolutions/zod-to-openapi';
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import {
   CreateReviewResponse,
@@ -11,7 +12,7 @@ import { HTTPException } from 'hono/http-exception';
 import { formatZodErrors, PROBLEM_CONTENT_TYPE, problemResponse } from './problem.js';
 
 export const openApiConfig = {
-  openapi: '3.1.0',
+  openapi: '3.2.0',
   info: {
     title: 'Detektive API',
     version: '0.1.0',
@@ -126,14 +127,47 @@ const createReviewRoute = createRoute({
   },
 });
 
+const querySuppressionsRoute = createRoute({
+  method: 'query',
+  path: '/v1/suppressions',
+  operationId: 'querySuppressions',
+  tags: ['Suppressions'],
+  summary: 'Query suppressed finding fingerprints',
+  description:
+    'Safe, idempotent HTTP QUERY endpoint that checks a batch of candidate finding fingerprints against learned suppressions for a repository before posting PR comments.',
+  security: [{ bearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      description: 'Repository identifier and candidate finding fingerprints to check.',
+      content: {
+        'application/json': {
+          schema: SuppressionLookupRequest,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Subset of requested fingerprints currently suppressed.',
+      content: {
+        'application/json': {
+          schema: SuppressionLookupResponse,
+        },
+      },
+    },
+    ...standardMutationErrors,
+  },
+});
+
 const lookupSuppressionsRoute = createRoute({
   method: 'post',
   path: '/v1/suppressions/lookup',
   operationId: 'lookupSuppressions',
   tags: ['Suppressions'],
-  summary: 'Batch-check suppressed finding fingerprints',
+  summary: 'Batch-check suppressed finding fingerprints (POST fallback)',
   description:
-    'Checks a batch of candidate finding fingerprints against learned suppressions for a repository before posting PR comments.',
+    'POST fallback for clients or proxies that do not yet support HTTP QUERY /v1/suppressions. Checks a batch of candidate finding fingerprints against learned suppressions for a repository.',
   security: [{ bearerAuth: [] }],
   request: {
     body: {
@@ -173,13 +207,19 @@ app.openapi(createReviewRoute, (c) => {
   return c.json({ received: true as const, findings: review.findings.length }, 201);
 });
 
+app.openapi(querySuppressionsRoute, (c) => {
+  // TODO: enforce bearer auth and query stored suppressions for `c.req.valid('json').fingerprints`.
+  const body: SuppressionLookupResponse = { suppressed: [] };
+  return c.json(body, 200);
+});
+
 app.openapi(lookupSuppressionsRoute, (c) => {
   // TODO: enforce bearer auth and query stored suppressions for `c.req.valid('json').fingerprints`.
   const body: SuppressionLookupResponse = { suppressed: [] };
   return c.json(body, 200);
 });
 
-app.doc31('/openapi.json', openApiConfig);
+app.get('/openapi.json', (c) => c.json(getOpenApiDocument()));
 
 app.notFound((c) =>
   problemResponse(c, {
@@ -219,8 +259,8 @@ app.onError((err, c) => {
   });
 });
 
-export function getOpenApiDocument(): ReturnType<OpenAPIHono['getOpenAPI31Document']> {
-  return app.getOpenAPI31Document(openApiConfig);
+export function getOpenApiDocument(): ReturnType<OpenApiGeneratorV32['generateDocument']> {
+  return new OpenApiGeneratorV32(app.openAPIRegistry.definitions).generateDocument(openApiConfig);
 }
 
 export default app;

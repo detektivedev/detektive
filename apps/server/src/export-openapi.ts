@@ -9,4 +9,4 @@ const outPath = resolve(here, '../dist/openapi.json');
 mkdirSync(dirname(outPath), { recursive: true });
 const document = getOpenApiDocument();
 writeFileSync(outPath, `${JSON.stringify(document, null, 2)}\n`, 'utf8');
-console.log(`Wrote OpenAPI 3.1 spec to ${outPath}`);
+console.log(`Wrote OpenAPI 3.2 spec to ${outPath}`);

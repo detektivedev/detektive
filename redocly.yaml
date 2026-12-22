@@ -1,0 +1,9 @@
+extends:
+  - recommended
+
+rules:
+  # Full OpenAPI 3.2 structural validation (including the HTTP QUERY method).
+  struct: error
+  operation-operationId: error
+  operation-4xx-response: error
+  no-unused-components: error

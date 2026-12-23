@@ -3,14 +3,15 @@
  *
  * Detektive's review logic talks to the `Harness` interface, never to a provider
  * or agent SDK directly. By default, `@detektive/llm` runs Detektive's own
- * BYO-key harness built on the Vercel AI SDK (`ai-sdk`), and supports custom
+ * BYO-key harness (`detektive`, backed by the Vercel AI SDK), and supports custom
  * harnesses via `defineHarness()` / `registerHarness()` as well as built-in
  * third-party agent harness subpaths:
  *
+ * - `@detektive/llm/harness/detektive` — Detektive BYO-key harness (also re-exported from `@detektive/llm`)
  * - `@detektive/llm/harness/claudecode` — Claude Agent SDK
  * - `@detektive/llm/harness/opencode` — OpenCode (`@opencode/client` with `@opencode/sdk` fallback)
  */
-export { createAiSdkHarness } from './harness/ai-sdk.js';
+export { createDetektiveHarness } from './harness/detektive.js';
 export {
   createHarness,
   createHarnessRegistry,
@@ -30,10 +31,10 @@ export {
   zodToJsonSchema,
 } from './structured.js';
 export type {
-  AiSdkHarnessConfig,
   CompleteOptions,
   CustomHarnessConfig,
   DefineHarnessInput,
+  DetektiveHarnessConfig,
   Harness,
   HarnessCapabilities,
   HarnessConfig,

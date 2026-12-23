@@ -1,12 +1,12 @@
-import { createAiSdkHarness } from './harness/ai-sdk.js';
 import { createClaudeCodeHarness, type ClaudeCodeHarnessConfig } from './harness/claudecode.js';
+import { createDetektiveHarness } from './harness/detektive.js';
 import { createOpenCodeHarness, type OpenCodeHarnessConfig } from './harness/opencode.js';
 import { buildStructuredPrompt, parseStructuredOutput, zodToJsonSchema } from './structured.js';
 import type {
-  AiSdkHarnessConfig,
   CompleteOptions,
   CustomHarnessConfig,
   DefineHarnessInput,
+  DetektiveHarnessConfig,
   Harness,
   HarnessConfig,
   HarnessFactory,
@@ -104,7 +104,7 @@ export interface HarnessRegistry {
   has(name: string): boolean;
   /** List all registered harness names. */
   list(): readonly string[];
-  /** Instantiate a harness from its config (defaults to `'ai-sdk'` when `harness` is omitted). */
+  /** Instantiate a harness from its config (defaults to `'detektive'` when `harness` is omitted). */
   create(config: HarnessConfig): Harness;
 }
 
@@ -145,7 +145,7 @@ export function createHarnessRegistry(
       return [...factories.keys()];
     },
     create(config: HarnessConfig): Harness {
-      const harnessName = normalizeHarnessName(config.harness ?? 'ai-sdk');
+      const harnessName = normalizeHarnessName(config.harness ?? 'detektive');
       const factory = factories.get(harnessName);
       if (!factory) {
         const available = [...factories.keys()].join(', ') || '(none)';
@@ -161,7 +161,7 @@ export function createHarnessRegistry(
 
 /** Default global harness registry with Detektive's built-in harnesses pre-registered. */
 export const defaultHarnessRegistry: HarnessRegistry = createHarnessRegistry({
-  'ai-sdk': (config) => createAiSdkHarness(config as unknown as AiSdkHarnessConfig),
+  detektive: (config) => createDetektiveHarness(config as unknown as DetektiveHarnessConfig),
   claudecode: (config) => createClaudeCodeHarness(config as unknown as ClaudeCodeHarnessConfig),
   opencode: (config) => createOpenCodeHarness(config as unknown as OpenCodeHarnessConfig),
 });
@@ -187,7 +187,7 @@ export function listHarnesses(): readonly string[] {
 /**
  * Create a `Harness` from configuration via the default registry.
  *
- * - `{ provider: 'anthropic', model: '...' }` (or `harness: 'ai-sdk'`) -> built-in Vercel AI SDK harness
+ * - `{ provider: 'anthropic', model: '...' }` (or `harness: 'detektive'`) -> built-in Detektive BYO-key harness
  * - `{ harness: 'claudecode', ... }` -> Claude Agent SDK harness
  * - `{ harness: 'opencode', ... }` -> OpenCode harness (`@opencode/client` with `@opencode/sdk` fallback)
  * - `{ harness: '<custom>', ... }` -> any factory registered with `registerHarness()`

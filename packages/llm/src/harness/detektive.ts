@@ -3,8 +3,8 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateText, Output, type LanguageModel } from 'ai';
 import type {
-  AiSdkHarnessConfig,
   CompleteOptions,
+  DetektiveHarnessConfig,
   Harness,
   ProviderName,
   StructuredOptions,
@@ -20,14 +20,14 @@ function isProviderName(value: unknown): value is ProviderName {
   return value === 'anthropic' || value === 'openai' || value === 'google';
 }
 
-function resolveModel(config: AiSdkHarnessConfig): LanguageModel {
+function resolveModel(config: DetektiveHarnessConfig): LanguageModel {
   if (config.languageModel) {
     return config.languageModel;
   }
 
   if (!isProviderName(config.provider)) {
     throw new Error(
-      `Unknown AI SDK provider "${String(config.provider)}". Expected one of: anthropic, openai, google.`,
+      `Unknown Detektive harness provider "${String(config.provider)}". Expected one of: anthropic, openai, google.`,
     );
   }
 
@@ -73,12 +73,12 @@ function emitUsage(
 }
 
 /**
- * Create Detektive's built-in BYO-key LLM harness backed by the Vercel AI SDK.
+ * Create Detektive's built-in BYO-key LLM harness (`detektive`), backed by the Vercel AI SDK.
  */
-export function createAiSdkHarness(config: AiSdkHarnessConfig): Harness {
+export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness {
   const model = resolveModel(config);
   const configSnapshot: Readonly<Record<string, unknown>> = {
-    harness: 'ai-sdk',
+    harness: 'detektive',
     provider: config.provider,
     model: config.model,
     ...(config.cwd !== undefined ? { cwd: config.cwd } : {}),
@@ -86,7 +86,7 @@ export function createAiSdkHarness(config: AiSdkHarnessConfig): Harness {
 
   return {
     info: {
-      name: 'ai-sdk',
+      name: 'detektive',
       provider: config.provider,
       model: config.model,
       capabilities: {

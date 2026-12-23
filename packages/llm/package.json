@@ -1,7 +1,7 @@
 {
   "name": "@detektive/llm",
   "version": "0.0.0",
-  "description": "Detektive's extensible LLM harness (built-in Vercel AI SDK + Claude Code, OpenCode, and custom harness adapters).",
+  "description": "Detektive's extensible LLM harness (built-in Detektive BYO-key harness + Claude Code, OpenCode, and custom harness adapters).",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,6 +11,11 @@
       "@detektive/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./harness/detektive": {
+      "@detektive/source": "./src/harness/detektive.ts",
+      "types": "./dist/harness/detektive.d.ts",
+      "import": "./dist/harness/detektive.js"
     },
     "./harness/claudecode": {
       "@detektive/source": "./src/harness/claudecode.ts",

@@ -1,7 +1,7 @@
 import type { LanguageModel } from 'ai';
 import type { z } from 'zod';
 
-/** Built-in LLM providers supported by Detektive's default Vercel AI SDK harness. */
+/** Built-in LLM providers supported by Detektive's default harness (`detektive`). */
 export type ProviderName = 'anthropic' | 'openai' | 'google';
 
 /**
@@ -39,7 +39,7 @@ export interface HarnessCapabilities {
 
 /** Identity and capability metadata for a live harness instance. */
 export interface HarnessInfo {
-  /** Unique harness identifier (e.g. `'ai-sdk'`, `'claudecode'`, `'opencode'`, or custom). */
+  /** Unique harness identifier (e.g. `'detektive'`, `'claudecode'`, `'opencode'`, or custom). */
   readonly name: string;
   /** Configured model identifier, if known. */
   readonly model?: string;
@@ -77,10 +77,10 @@ export interface StructuredOptions<T> extends CompleteOptions {
   schema: z.ZodType<T>;
 }
 
-/** Configuration for Detektive's built-in Vercel AI SDK harness (`ai-sdk`). */
-export interface AiSdkHarnessConfig {
-  /** Harness identifier (defaults to `'ai-sdk'`). */
-  harness?: 'ai-sdk';
+/** Configuration for Detektive's built-in BYO-key harness (`detektive`). */
+export interface DetektiveHarnessConfig {
+  /** Harness identifier (defaults to `'detektive'`). */
+  harness?: 'detektive';
   /** Which provider to route to (ignored when `languageModel` is supplied directly). */
   provider: ProviderName;
   /** Provider-specific model id, e.g. `"claude-opus-4-8"` or `"gpt-5"`. */
@@ -95,7 +95,7 @@ export interface AiSdkHarnessConfig {
 
 /** Configuration for any named or custom harness resolved through the registry. */
 export interface CustomHarnessConfig {
-  /** Registered harness name, e.g. `'claudecode'`, `'opencode'`, or a custom name. */
+  /** Registered harness name, e.g. `'detektive'`, `'claudecode'`, `'opencode'`, or a custom name. */
   harness: string;
   /** Optional model identifier understood by the harness. */
   model?: string;
@@ -107,12 +107,12 @@ export interface CustomHarnessConfig {
   [key: string]: unknown;
 }
 
-/** Union of built-in AI SDK config and arbitrary custom harness configs. */
-export type HarnessConfig = AiSdkHarnessConfig | CustomHarnessConfig;
+/** Union of built-in Detektive harness config and arbitrary custom harness configs. */
+export type HarnessConfig = DetektiveHarnessConfig | CustomHarnessConfig;
 
 /**
  * The harness interface the rest of Detektive depends on. Keeping review code
- * behind this boundary lets users swap between the built-in Vercel AI SDK
+ * behind this boundary lets users swap between the built-in Detektive BYO-key
  * harness, agentic SDK harnesses (Claude Code, OpenCode), or any custom
  * implementation without touching review orchestration.
  */

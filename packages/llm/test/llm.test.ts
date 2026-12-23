@@ -5,7 +5,7 @@ import type { SessionCreateInput, SessionMessageInfo } from '@opencode/client';
 import { z } from 'zod';
 import {
   buildStructuredPrompt,
-  createAiSdkHarness,
+  createDetektiveHarness,
   createHarness,
   createHarnessRegistry,
   defineHarness,
@@ -238,7 +238,7 @@ void describe('@detektive/llm custom harness helpers and registry', () => {
   });
 
   void it('supports isolated registries and built-in default harnesses', async () => {
-    assert.deepEqual([...listHarnesses()].sort(), ['ai-sdk', 'claudecode', 'opencode']);
+    assert.deepEqual([...listHarnesses()].sort(), ['claudecode', 'detektive', 'opencode']);
 
     const registry = createHarnessRegistry();
     registry.register('my-sdk', (cfg) =>
@@ -258,18 +258,29 @@ void describe('@detektive/llm custom harness helpers and registry', () => {
     assert.throws(() => registry.create({ harness: 'my-sdk' }), /Unknown harness "my-sdk"/);
   });
 
-  void it('ai-sdk harness validates provider and API key fail-fast', () => {
+  void it('detektive harness validates provider and API key fail-fast and reports identity', () => {
     const prevKey = process.env['OPENAI_API_KEY'];
     delete process.env['OPENAI_API_KEY'];
     try {
       assert.throws(
-        () => createAiSdkHarness({ provider: 'openai', model: 'gpt-5' }),
+        () => createDetektiveHarness({ provider: 'openai', model: 'gpt-5' }),
         /No API key for provider "openai"/,
       );
       assert.throws(
         () => createHarness({ provider: 'openai', model: 'gpt-5' }),
         /No API key for provider "openai"/,
       );
+
+      const harness = createHarness({
+        harness: 'detektive',
+        provider: 'openai',
+        model: 'gpt-5',
+        apiKey: 'sk-test',
+      });
+      assert.equal(harness.info.name, 'detektive');
+      assert.equal(harness.info.provider, 'openai');
+      assert.equal(harness.info.model, 'gpt-5');
+      assert.equal(harness.config['harness'], 'detektive');
     } finally {
       if (prevKey !== undefined) {
         process.env['OPENAI_API_KEY'] = prevKey;

@@ -6,6 +6,7 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "customConditions": ["@detektive/source"],
     "types": ["node"],
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx"

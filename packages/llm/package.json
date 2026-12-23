@@ -1,24 +1,36 @@
 {
   "name": "@detektive/llm",
   "version": "0.0.0",
-  "description": "Detektive's provider-agnostic LLM harness, built on the Vercel AI SDK (BYO-key).",
+  "description": "Detektive's extensible LLM harness (built-in Vercel AI SDK + Claude Code, OpenCode, and custom harness adapters).",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "@detektive/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./harness/claudecode": {
+      "@detektive/source": "./src/harness/claudecode.ts",
+      "types": "./dist/harness/claudecode.d.ts",
+      "import": "./dist/harness/claudecode.js"
+    },
+    "./harness/opencode": {
+      "@detektive/source": "./src/harness/opencode.ts",
+      "types": "./dist/harness/opencode.d.ts",
+      "import": "./dist/harness/opencode.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
@@ -28,7 +40,26 @@
     "ai": "^7.1.15",
     "zod": "^4.6.7"
   },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.356",
+    "@opencode/client": "^2.6.7",
+    "@opencode/sdk": "^2.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    },
+    "@opencode/client": {
+      "optional": true
+    },
+    "@opencode/sdk": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.356",
+    "@opencode/client": "^2.6.7",
+    "@opencode/sdk": "^2.6.7",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
   }

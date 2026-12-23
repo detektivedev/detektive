@@ -1,0 +1,161 @@
+import type { LanguageModel } from 'ai';
+import type { z } from 'zod';
+
+/** Built-in LLM providers supported by Detektive's default Vercel AI SDK harness. */
+export type ProviderName = 'anthropic' | 'openai' | 'google';
+
+/**
+ * High-level tool permission policy understood across agentic harnesses:
+ * - `'read-only'`: inspect files/git without mutating the workspace (default for code review).
+ * - `'default'`: defer to the underlying harness's default permission behavior.
+ * - `'auto'`: automatically approve safe actions without interactive prompts.
+ * - `'bypass'`: bypass permission checks entirely (use only in trusted/sandboxed environments).
+ */
+export type HarnessPermissionMode = 'read-only' | 'default' | 'auto' | 'bypass';
+
+/** Progress and telemetry events emitted by a harness during a run. */
+export type HarnessEvent =
+  | { readonly type: 'text-delta'; readonly text: string }
+  | { readonly type: 'reasoning-delta'; readonly text: string }
+  | { readonly type: 'tool-start'; readonly tool: string; readonly input?: unknown }
+  | { readonly type: 'tool-end'; readonly tool: string; readonly error?: string }
+  | { readonly type: 'status'; readonly message: string }
+  | {
+      readonly type: 'usage';
+      readonly inputTokens?: number;
+      readonly outputTokens?: number;
+      readonly costUsd?: number;
+    };
+
+/** Capability flags advertised by a harness. */
+export interface HarnessCapabilities {
+  /** Whether the harness can natively execute agentic tools against a workspace. */
+  readonly agentic?: boolean;
+  /** Whether the harness supports native schema-constrained structured output. */
+  readonly structuredOutput?: boolean;
+  /** Whether the harness emits progress/telemetry events via `onEvent`. */
+  readonly events?: boolean;
+}
+
+/** Identity and capability metadata for a live harness instance. */
+export interface HarnessInfo {
+  /** Unique harness identifier (e.g. `'ai-sdk'`, `'claudecode'`, `'opencode'`, or custom). */
+  readonly name: string;
+  /** Configured model identifier, if known. */
+  readonly model?: string;
+  /** Configured provider identifier, if known. */
+  readonly provider?: string;
+  /** Capabilities supported by this harness. */
+  readonly capabilities?: HarnessCapabilities;
+}
+
+/** Options for a text completion or agentic run. */
+export interface CompleteOptions {
+  /** Optional system / developer instructions. */
+  system?: string;
+  /** Primary prompt for the model or agent. */
+  prompt: string;
+  /** Working directory for agentic harnesses (falls back to harness config or `process.cwd()`). */
+  cwd?: string;
+  /** Cancellation signal. */
+  signal?: AbortSignal;
+  /** Tool permission policy for agentic harnesses. */
+  permissionMode?: HarnessPermissionMode;
+  /** Maximum number of agentic turns / tool round-trips. */
+  maxTurns?: number;
+  /** Optional allowlist of tool names for agentic harnesses. */
+  allowedTools?: readonly string[];
+  /** Optional denylist of tool names for agentic harnesses. */
+  disallowedTools?: readonly string[];
+  /** Optional progress callback for streaming text, tool activity, and usage. */
+  onEvent?: (event: HarnessEvent) => void;
+}
+
+/** Options for a schema-constrained completion. */
+export interface StructuredOptions<T> extends CompleteOptions {
+  /** Zod schema the model output must conform to. */
+  schema: z.ZodType<T>;
+}
+
+/** Configuration for Detektive's built-in Vercel AI SDK harness (`ai-sdk`). */
+export interface AiSdkHarnessConfig {
+  /** Harness identifier (defaults to `'ai-sdk'`). */
+  harness?: 'ai-sdk';
+  /** Which provider to route to (ignored when `languageModel` is supplied directly). */
+  provider: ProviderName;
+  /** Provider-specific model id, e.g. `"claude-opus-4-8"` or `"gpt-5"`. */
+  model: string;
+  /** API key. Falls back to the provider's conventional env var when omitted. */
+  apiKey?: string;
+  /** Optional default working directory. */
+  cwd?: string;
+  /** Optional pre-configured Vercel AI SDK `LanguageModel` instance (overrides provider/apiKey). */
+  languageModel?: LanguageModel;
+}
+
+/** Configuration for any named or custom harness resolved through the registry. */
+export interface CustomHarnessConfig {
+  /** Registered harness name, e.g. `'claudecode'`, `'opencode'`, or a custom name. */
+  harness: string;
+  /** Optional model identifier understood by the harness. */
+  model?: string;
+  /** Optional provider identifier understood by the harness. */
+  provider?: string;
+  /** Optional default working directory for agentic runs. */
+  cwd?: string;
+  /** Additional harness-specific configuration options. */
+  [key: string]: unknown;
+}
+
+/** Union of built-in AI SDK config and arbitrary custom harness configs. */
+export type HarnessConfig = AiSdkHarnessConfig | CustomHarnessConfig;
+
+/**
+ * The harness interface the rest of Detektive depends on. Keeping review code
+ * behind this boundary lets users swap between the built-in Vercel AI SDK
+ * harness, agentic SDK harnesses (Claude Code, OpenCode), or any custom
+ * implementation without touching review orchestration.
+ */
+export interface Harness {
+  /** Identity and capability metadata for this harness. */
+  readonly info: HarnessInfo;
+  /** Configuration snapshot this harness was constructed with. */
+  readonly config: Readonly<Record<string, unknown>>;
+  /** Free-text completion or agentic run. */
+  text(opts: CompleteOptions): Promise<string>;
+  /** Schema-constrained completion — the primary path for producing findings. */
+  object<T>(opts: StructuredOptions<T>): Promise<T>;
+  /** Optional cleanup hook for stateful harnesses (e.g. shutting down an embedded server). */
+  dispose?(): Promise<void>;
+  /** Explicit resource management hook (`await using harness = ...`). */
+  [Symbol.asyncDispose]?(): Promise<void>;
+}
+
+/** Factory that constructs a `Harness` from its configuration. */
+export type HarnessFactory<TConfig extends CustomHarnessConfig = CustomHarnessConfig> = (
+  config: TConfig,
+) => Harness;
+
+/** Input to `defineHarness()` for creating custom harnesses with minimal boilerplate. */
+export interface DefineHarnessInput {
+  /** Unique harness identifier. */
+  name: string;
+  /** Optional configured model identifier. */
+  model?: string;
+  /** Optional configured provider identifier. */
+  provider?: string;
+  /** Optional declared capabilities. */
+  capabilities?: HarnessCapabilities;
+  /** Optional configuration snapshot to expose on `harness.config`. */
+  config?: Readonly<Record<string, unknown>>;
+  /** Free-text completion implementation. */
+  text(opts: CompleteOptions): Promise<string>;
+  /**
+   * Optional structured completion implementation. When omitted, `defineHarness()`
+   * automatically augments the prompt with the JSON Schema derived from `opts.schema`,
+   * calls `text()`, extracts the JSON payload, and validates it with Zod.
+   */
+  object?<T>(opts: StructuredOptions<T>): Promise<T>;
+  /** Optional cleanup hook; automatically wired to `[Symbol.asyncDispose]`. */
+  dispose?(): Promise<void>;
+}

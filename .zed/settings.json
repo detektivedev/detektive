@@ -9,7 +9,7 @@
   "lsp": {
     "eslint": {
       "settings": {
-        "workingDirectory": { "mode": "auto" }
+        "workingDirectory": { "mode": "location" }
       }
     },
     // Use the repo's TypeScript (6.x) instead of Zed's bundled one, so the

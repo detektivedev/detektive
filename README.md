@@ -30,7 +30,7 @@ directory is a commercial Enterprise Edition (see `ee/LICENSE`).
 ```
 packages/
   schema/   @detektive/schema — the shared review-result contract (keystone)
-  llm/      @detektive/llm — provider-agnostic harness on the Vercel AI SDK
+  llm/      @detektive/llm — extensible LLM harness (Vercel AI SDK, Claude Code, OpenCode, custom)
   cli/      @detektive/cli — the review engine + `detektive` command
 apps/
   server/   @detektive/server — Hono backend (ingest, suppressions API)

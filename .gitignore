@@ -9,6 +9,7 @@ build/
 .turbo/
 .next/
 .angular/
+.astro/
 
 # env & secrets
 .env

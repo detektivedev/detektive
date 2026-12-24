@@ -10,6 +10,7 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/.angular/**',
+      '**/.astro/**',
       '**/.turbo/**',
       '**/node_modules/**',
       '**/coverage/**',

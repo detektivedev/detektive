@@ -1,0 +1,8 @@
+/* Subtle polish harmonizing with starlight-theme-rapide */
+:root {
+  --sl-content-width: 50rem;
+}
+
+.hero .tagline {
+  max-width: 44ch;
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@detektive/docs",
+  "private": true,
+  "type": "module",
+  "version": "0.0.1",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.3.6",
+    "sharp": "^0.35.3",
+    "starlight-image-zoom": "^0.16.3",
+    "starlight-theme-rapide": "^0.7.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12"
+  }
+}

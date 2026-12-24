@@ -1,0 +1,89 @@
+---
+title: Detektive
+description: The open, high-signal AI code reviewer — confidence-gated, comment-budgeted, and backed by test-verified fixes.
+template: splash
+hero:
+  tagline: The open, high-signal AI code reviewer. Quiet by design, verified against your tests, and yours to run with any LLM key or agent harness.
+  actions:
+    - text: Review Engine RFC
+      link: /architecture/review-engine/
+      icon: right-arrow
+    - text: CLI Reference
+      link: /guides/cli/
+      icon: open-book
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## Earned trust, not comment spam
+
+Developers dismiss a large share of AI review comments, and false positives are the main reason teams turn reviewers off. Detektive is built around four structural guarantees that keep signal high and noise near zero.
+
+<CardGrid>
+  <Card title="Verified Fixes" icon="approve-check-circle">
+    Every proposed patch is applied in an isolated git worktree and run against your test or build
+    command before it is posted, explicitly labelled <code>verified</code> or{' '}
+    <code>unverified</code>.
+  </Card>
+  <Card title="Dispute & Learn" icon="pencil">
+    Dismiss a wrong finding and Detektive remembers it—offline via mandatory-reason inline
+    directives, or centrally through the suppressions backend—using line-independent fingerprints so
+    it never re-raises the same noise.
+  </Card>
+  <Card title="Structural Quiet" icon="setting">
+    Findings pass through an adversarial verifier, a strict confidence floor (<code>0..1</code>),
+    and a severity-weighted per-PR comment budget so only high-signal issues reach your pull
+    request.
+  </Card>
+  <Card title="Self-Measured Accuracy" icon="magnifier">
+    Measure precision and recall directly on your own repository history with{' '}
+    <code>detektive bench</code> against recently merged pull requests—no vendor vanity benchmarks
+    required.
+  </Card>
+</CardGrid>
+
+## Quickstart
+
+Detektive is an Apache-2.0 TypeScript monorepo (pnpm + Turborepo) with an optional Enterprise Edition under `ee/`.
+
+```bash
+# Install workspace dependencies
+pnpm install
+
+# Build and typecheck all packages
+pnpm build
+pnpm typecheck
+
+# Inspect the CLI help and flags
+pnpm --filter @detektive/cli dev -- review --help
+```
+
+Run a review with your own provider API key (`detektive` harness) or delegate to a read-only agent harness (`claudecode` or `opencode`):
+
+```bash
+# Built-in BYO-key harness (Anthropic, OpenAI, or Google via Vercel AI SDK)
+export ANTHROPIC_API_KEY="sk-ant-..."
+pnpm --filter @detektive/cli dev -- review --base origin/main --head HEAD --json
+
+# Read-only agentic review via Claude Code or OpenCode
+pnpm --filter @detektive/cli dev -- review --harness claudecode --permission-mode read-only
+pnpm --filter @detektive/cli dev -- review --harness opencode --opencode-mode auto
+```
+
+## Workspace Architecture
+
+| Package / App     | Name                | Role                                                                                             |
+| ----------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
+| `packages/schema` | `@detektive/schema` | Keystone Zod v4 contract (`ReviewResult`, `Finding`, `Fix`, fingerprints, inline suppressions)   |
+| `packages/llm`    | `@detektive/llm`    | Extensible LLM harness runtime (`detektive`, `claudecode`, `opencode`, custom `defineHarness()`) |
+| `packages/cli`    | `@detektive/cli`    | `detektive` CLI (`review`, `bench`, `suppressions`)                                              |
+| `apps/server`     | `@detektive/server` | Hono + Zod + Postgres/Drizzle backend (review ingest & suppressions API)                         |
+| `apps/web`        | `@detektive/web`    | Angular dashboard for review metrics, findings, and suppressions                                 |
+| `apps/docs`       | `@detektive/docs`   | Starlight documentation site                                                                     |
+
+## Where to Go Next
+
+- Read the **[Review Engine Architecture RFC](/architecture/review-engine/)** for the full 5-stage pipeline design, adversarial verifier rubric, and phased rollout plan.
+- Explore the **[LLM Harnesses Guide](/guides/harnesses/)** to configure BYO-key providers, Claude Code, OpenCode, or register a custom harness.
+- Check the **[CLI Reference](/guides/cli/)** for every command and flag supported by `detektive`.

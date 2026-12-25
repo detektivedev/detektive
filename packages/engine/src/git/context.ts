@@ -35,7 +35,7 @@ export interface CollectRepoGuidelinesOptions {
 
 const DEFAULT_MAX_COMMITS = 50;
 const DEFAULT_MAX_BODY_CHARS = 400;
-const DEFAULT_GUIDELINE_MAX_CHARS = 12_000;
+const DEFAULT_GUIDELINE_MAX_CHARS = 16_000;
 
 const RECORD_SEP = '\x1e';
 const FIELD_SEP = '\x1f';
@@ -318,13 +318,14 @@ export async function collectTouchedManifests(
 
 /**
  * Discover and read repository review guidelines in priority order up to `maxChars`
- * (default 12,000):
+ * (default 16,000):
  * 1. `DETEKTIVE.md`
  * 2. `.detektive/rules.md`
  * 3. `AGENTS.md` (root)
  * 4. `CLAUDE.md` (root)
- * 5. Directory-scoped `AGENTS.md` for directories touched by the PR (closest ancestors first)
- * 6. `.github/copilot-instructions.md`
+ * 5. `CONTRIBUTING.md` (root)
+ * 6. Directory-scoped `AGENTS.md` for directories touched by the PR (closest ancestors first)
+ * 7. `.github/copilot-instructions.md`
  */
 export async function collectRepoGuidelines(
   reviewCwd: string,

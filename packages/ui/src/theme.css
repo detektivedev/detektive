@@ -1,0 +1,90 @@
+/*
+ * Detektive theme for Tailwind CSS 4 and daisyUI 5.
+ * Import it after Tailwind. daisyUI classes take a `d-` prefix (`d-btn`, `d-card`)
+ * so they cannot collide with Starlight's own `.card` and `.hero`.
+ *
+ * Red (`primary`) means "look here". Buttons use `neutral`, which is black or off-white.
+ */
+@plugin 'daisyui' {
+  themes:
+    light --default,
+    dark --prefersdark;
+  prefix: d-;
+  /* textrotate: unused, and the prefix breaks its keyframes (daisyUI 5.8.3). */
+  exclude: rootscrollgutter, scrollbar, textrotate;
+  logs: false;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'light';
+  default: true;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #f6f1ee;
+  --color-base-300: #ebe3de;
+  --color-base-content: #1a1717;
+  --color-primary: #c8202f;
+  --color-primary-content: #ffffff;
+  --color-secondary: #ebe3de;
+  --color-secondary-content: #1a1717;
+  --color-accent: #c8202f;
+  --color-accent-content: #ffffff;
+  --color-neutral: #1a1717;
+  --color-neutral-content: #f6f1ee;
+  --color-info: #245a8c;
+  --color-info-content: #ffffff;
+  --color-success: #005c4b;
+  --color-success-content: #ffffff;
+  --color-warning: #854600;
+  --color-warning-content: #ffffff;
+  --color-error: #b01a28;
+  --color-error-content: #ffffff;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.875rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'dark';
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: #262121;
+  --color-base-200: #1a1717;
+  --color-base-300: #100e0e;
+  --color-base-content: #f6f1ee;
+  --color-primary: #f04a55;
+  --color-primary-content: #1a1717;
+  --color-secondary: #403836;
+  --color-secondary-content: #f6f1ee;
+  --color-accent: #f04a55;
+  --color-accent-content: #1a1717;
+  --color-neutral: #f6f1ee;
+  --color-neutral-content: #1a1717;
+  --color-info: #97c8f2;
+  --color-info-content: #1a1717;
+  --color-success: #69d3ba;
+  --color-success-content: #1a1717;
+  --color-warning: #f2b866;
+  --color-warning-content: #1a1717;
+  --color-error: #ff8e94;
+  --color-error-content: #1a1717;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.875rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@theme {
+  --font-display: 'Josefin Sans Variable', 'Century Gothic', Futura, sans-serif;
+  --font-sans: 'Atkinson Hyperlegible Next Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, Menlo, monospace;
+}

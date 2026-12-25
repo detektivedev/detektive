@@ -1,20 +1,29 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import mermaid from 'astro-mermaid';
 import starlight from '@astrojs/starlight';
+import tailwindcss from '@tailwindcss/vite';
 import starlightImageZoom from 'starlight-image-zoom';
 import starlightThemeRapide from 'starlight-theme-rapide';
 
 // https://astro.build/config
 export default defineConfig({
+  vite: { plugins: [tailwindcss()] },
   integrations: [
+    mermaid({
+      autoTheme: true,
+      enableLog: false,
+    }),
     starlight({
       title: 'Detektive',
       description: 'The open, high-signal AI code reviewer.',
       logo: {
-        src: './src/assets/logo.svg',
+        light: '../../packages/ui/assets/logo.svg',
+        dark: '../../packages/ui/assets/logo-on-dark.svg',
+        replacesTitle: true,
       },
       favicon: '/favicon.svg',
-      customCss: ['./src/styles/custom.css'],
+      customCss: ['@detektive/ui/fonts.css', './src/styles/custom.css'],
       plugins: [starlightThemeRapide(), starlightImageZoom()],
       social: [
         {

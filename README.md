@@ -32,6 +32,7 @@ packages/
   schema/   @detektive/schema — the shared review-result contract (keystone)
   llm/      @detektive/llm — extensible LLM harness (Detektive BYO-key, Claude Code, OpenCode, custom)
   cli/      @detektive/cli — the review engine + `detektive` command
+  ui/       @detektive/ui — brand theme (daisyUI), fonts and logos for docs and web
 apps/
   server/   @detektive/server — Hono backend (ingest, suppressions API)
   web/      @detektive/web — Angular dashboard

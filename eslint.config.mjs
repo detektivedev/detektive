@@ -82,6 +82,8 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
     processor: angular.processInlineTemplates,
     rules: {
+      // A component can be template-only.
+      '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
       // Angular 20+ style guide dropped the Component/Directive/Service suffixes.
       '@angular-eslint/component-class-suffix': 'off',
       '@angular-eslint/directive-class-suffix': 'off',

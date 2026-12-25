@@ -1,8 +1,134 @@
-/* Subtle polish harmonizing with starlight-theme-rapide */
+/* Starlight and Rapide first, so Tailwind utilities and daisyUI classes win over them.
+   Tailwind's reset is left out: Starlight ships its own. */
+@layer base, starlight, rapide, theme, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import '@detektive/ui/theme.css';
+
 :root {
   --sl-content-width: 50rem;
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+}
+
+/* Brand colours over Rapide. Starlight's dark theme is the default. */
+:root,
+::backdrop {
+  --sl-color-white: #f6f1ee;
+  --sl-color-gray-1: #ebe3de;
+  --sl-color-gray-2: #d6cbc5;
+  --sl-color-gray-3: #b9ada8;
+  --sl-color-gray-4: #8f827d;
+  --sl-color-gray-5: #403836;
+  --sl-color-gray-6: #262121;
+  --sl-color-gray-7: #201c1c;
+  --sl-color-black: #1a1717;
+  --sl-color-accent-low: #4a1d20;
+  --sl-color-accent: #f04a55;
+  --sl-color-accent-high: #ff8e94;
+  --sl-rapide-ui-bg-color: #262121;
+  --sl-rapide-ui-header-bg-color: rgb(26 23 23 / 0.85);
+  --sl-rapide-ui-border-color: #403836;
+}
+
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
+  --sl-color-white: #1a1717;
+  --sl-color-gray-1: #2b2625;
+  --sl-color-gray-2: #463d3a;
+  --sl-color-gray-3: #5f5450;
+  --sl-color-gray-4: #87786f;
+  --sl-color-gray-5: #dbd1cb;
+  --sl-color-gray-6: #ebe3de;
+  --sl-color-gray-7: #f1eae6;
+  --sl-color-black: #f6f1ee;
+  --sl-color-accent-low: #f9dedd;
+  --sl-color-accent: #c8202f;
+  --sl-color-accent-high: #b01a28;
+  --sl-rapide-ui-bg-color: #ffffff;
+  --sl-rapide-ui-header-bg-color: rgb(246 241 238 / 0.85);
+  --sl-rapide-ui-border-color: #dbd1cb;
+}
+
+/* Josefin Sans has a small lowercase, so it is for larger headings only. */
+.hero h1,
+.content-panel h1,
+.sl-markdown-content :is(h2, h3):not(:where(.not-content *)) {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .hero .tagline {
   max-width: 44ch;
+}
+
+/* The intro animation sits above the headline at full size. */
+@media (min-width: 50rem) {
+  .hero {
+    grid-template-columns: 100%;
+    gap: 2.5rem;
+    padding-block: 3rem 4rem;
+  }
+
+  .hero > img {
+    order: 0;
+    width: min(100%, 34rem);
+    margin-inline: 0;
+  }
+}
+
+.card .icon {
+  border-color: var(--sl-color-gray-5);
+  background-color: var(--sl-color-gray-6);
+  color: var(--sl-color-white);
+}
+
+/* Mermaid writes its colours into each diagram under an id, hence !important. */
+.mermaid svg {
+  font-family: var(--font-sans) !important;
+
+  :is(.node, .cluster) :is(rect, polygon, path, circle),
+  rect.actor,
+  .labelBox,
+  .note {
+    fill: var(--sl-color-gray-6) !important;
+    stroke: var(--sl-color-gray-4) !important;
+    filter: none !important;
+  }
+
+  .nodeLabel,
+  .edgeLabel,
+  .edgeLabel p,
+  text,
+  text > tspan {
+    color: var(--sl-color-white) !important;
+    fill: var(--sl-color-white) !important;
+    font-family: var(--font-sans) !important;
+  }
+
+  .edgeLabel,
+  .edgeLabel p,
+  .labelBkg {
+    background-color: var(--sl-color-black) !important;
+  }
+
+  .edgeLabel rect {
+    fill: var(--sl-color-black) !important;
+    stroke: none !important;
+  }
+
+  .flowchart-link,
+  .messageLine0,
+  .messageLine1,
+  .loopLine,
+  .actor-line {
+    stroke: var(--sl-color-gray-3) !important;
+  }
+
+  .marker,
+  .marker path {
+    fill: var(--sl-color-gray-3) !important;
+    stroke: var(--sl-color-gray-3) !important;
+  }
 }

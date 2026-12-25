@@ -1,0 +1,37 @@
+<section class="d-card d-card-border border-base-300 bg-base-100">
+  <div class="d-card-body gap-8 p-6 sm:p-10 md:flex-row md:items-center">
+    <picture class="shrink-0">
+      <source srcset="brand/mark-quiet-on-dark.svg" media="(prefers-color-scheme: dark)" />
+      <!-- NgOptimizedImage does not support <picture> sources. -->
+      <!-- eslint-disable-next-line @angular-eslint/template/prefer-ngsrc -->
+      <img src="brand/mark-quiet.svg" alt="" width="128" height="128" />
+    </picture>
+    <div>
+      <h1 class="text-4xl sm:text-5xl">No reviews yet</h1>
+      <p class="mt-3 max-w-prose text-lg">
+        This dashboard will show each review's findings, fixes and disputes. It isn't connected to
+        your reviews yet, so for now you'll find results in your terminal.
+      </p>
+    </div>
+  </div>
+</section>
+
+<section class="mt-12" aria-labelledby="run-a-review">
+  <h2 id="run-a-review" class="text-3xl">Run a review</h2>
+  <ol class="mt-6 grid grid-cols-1 gap-8">
+    <li>
+      <p class="mb-3">Add your model provider's API key.</p>
+      <pre
+        class="overflow-x-auto rounded-box bg-neutral p-5 font-mono text-sm text-neutral-content dark:bg-base-300 dark:text-base-content"
+        tabindex="0"
+      ><code>export ANTHROPIC_API_KEY="sk-ant-..."</code></pre>
+    </li>
+    <li>
+      <p class="mb-3">Review your branch against main, from the Detektive repository.</p>
+      <pre
+        class="overflow-x-auto rounded-box bg-neutral p-5 font-mono text-sm text-neutral-content dark:bg-base-300 dark:text-base-content"
+        tabindex="0"
+      ><code>pnpm --filter &#64;detektive/cli dev -- review --base origin/main --head HEAD</code></pre>
+    </li>
+  </ol>
+</section>

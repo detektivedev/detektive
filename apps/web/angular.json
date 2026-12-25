@@ -2,7 +2,8 @@
   "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
   "version": 1,
   "cli": {
-    "packageManager": "pnpm"
+    "packageManager": "pnpm",
+    "analytics": "a9971840-84e3-4854-ab3b-01afb7428a2c"
   },
   "newProjectRoot": "projects",
   "projects": {
@@ -27,9 +28,14 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "*.svg",
+                "input": "node_modules/@detektive/ui/assets",
+                "output": "brand"
               }
             ],
-            "styles": ["src/styles.scss"]
+            "styles": ["@detektive/ui/fonts.css", "src/styles.css"]
           },
           "configurations": {
             "production": {

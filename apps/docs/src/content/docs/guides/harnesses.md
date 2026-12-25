@@ -176,6 +176,15 @@ For isolated tests or multi-tenant setups, use `createHarnessRegistry()` instead
 
 The review engine inspects `harness.info.capabilities?.agentic` at runtime to match its strategy to the harness:
 
+```mermaid
+flowchart LR
+  Engine["@detektive/engine"] --> Check{"capabilities.agentic?"}
+  Check -- "true<br/>(claudecode, opencode, agentic)" --> Agentic["Point cwd at detached @head worktree<br/>permissionMode: read-only<br/>Seed diff + on-demand Read / Glob / Grep"]
+  Check -- "false<br/>(single-shot / custom gateway)" --> Packed["Deterministic context packing<br/>Expanded hunks + enclosing functions<br/>Imported types + sibling test excerpts"]
+  Agentic --> Verifier["Adversarial Verifier + Post-Processing"]
+  Packed --> Verifier
+```
+
 - **When `agentic: true`** (`claudecode`, `opencode`, or custom agent harnesses):
   - The engine points the harness's `cwd` at a clean detached git worktree at `<head>` with `permissionMode: 'read-only'`.
   - Prompts provide the line-numbered PR diff as a seed and instruct the agent to inspect callers, types, schemas, and tests before raising a finding.

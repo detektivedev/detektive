@@ -3,15 +3,24 @@ title: Detektive
 description: The open, high-signal AI code reviewer — confidence-gated, comment-budgeted, and backed by test-verified fixes.
 template: splash
 hero:
+  title: Quiet until it counts.
+  image:
+    light: ../../../../../packages/ui/assets/intro-light.svg
+    dark: ../../../../../packages/ui/assets/intro-dark.svg
+    alt: Detektive
   tagline: The open, high-signal AI code reviewer. Quiet by design, verified against your tests, and yours to run with any LLM key or agent harness.
   actions:
     - text: Review Engine RFC
       link: /architecture/review-engine/
       icon: right-arrow
+      attrs:
+        class: d-btn d-btn-neutral d-btn-lg
     - text: CLI Reference
       link: /guides/cli/
       icon: open-book
       variant: minimal
+      attrs:
+        class: d-btn d-btn-ghost d-btn-lg
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
@@ -73,14 +82,16 @@ pnpm --filter @detektive/cli dev -- review --harness opencode --opencode-mode au
 
 ## Workspace Architecture
 
-| Package / App     | Name                | Role                                                                                             |
-| ----------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
-| `packages/schema` | `@detektive/schema` | Keystone Zod v4 contract (`ReviewResult`, `Finding`, `Fix`, fingerprints, inline suppressions)   |
-| `packages/llm`    | `@detektive/llm`    | Extensible LLM harness runtime (`detektive`, `claudecode`, `opencode`, custom `defineHarness()`) |
-| `packages/cli`    | `@detektive/cli`    | `detektive` CLI (`review`, `bench`, `suppressions`)                                              |
-| `apps/server`     | `@detektive/server` | Hono + Zod + Postgres/Drizzle backend (review ingest & suppressions API)                         |
-| `apps/web`        | `@detektive/web`    | Angular dashboard for review metrics, findings, and suppressions                                 |
-| `apps/docs`       | `@detektive/docs`   | Starlight documentation site                                                                     |
+| Package / App     | Name                | Role                                                                                              |
+| ----------------- | ------------------- | ------------------------------------------------------------------------------------------------- |
+| `packages/schema` | `@detektive/schema` | Keystone Zod v4 contract (`ReviewResult`, `Finding`, `Fix`, fingerprints, inline suppressions)    |
+| `packages/llm`    | `@detektive/llm`    | Extensible LLM harness runtime (`detektive`, `claudecode`, `opencode`, custom `defineHarness()`)  |
+| `packages/engine` | `@detektive/engine` | Harness-agnostic review engine (git/diff collection, chunking, finder, verifier, post-processing) |
+| `packages/cli`    | `@detektive/cli`    | `detektive` CLI (`review`, `bench`, `suppressions`)                                               |
+| `packages/ui`     | `@detektive/ui`     | Brand theme (daisyUI), fonts and logos shared by the docs and the dashboard                       |
+| `apps/server`     | `@detektive/server` | Hono + Zod + Postgres/Drizzle backend (review ingest & suppressions API)                          |
+| `apps/web`        | `@detektive/web`    | Angular dashboard for review metrics, findings, and suppressions                                  |
+| `apps/docs`       | `@detektive/docs`   | Starlight documentation site                                                                      |
 
 ## Where to Go Next
 

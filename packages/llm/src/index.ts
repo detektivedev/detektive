@@ -13,6 +13,12 @@
  */
 export { createDetektiveHarness } from './harness/detektive.js';
 export {
+  createReadOnlyWorkspaceTools,
+  DETEKTIVE_READ_ONLY_TOOLS,
+  type CreateWorkspaceToolsOptions,
+  type DetektiveToolName,
+} from './harness/workspace-tools.js';
+export {
   createHarness,
   createHarnessRegistry,
   defaultHarnessRegistry,

@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import pc from 'picocolors';
-import { SCHEMA_VERSION, type ReviewResult } from '@detektive/schema';
+import { isReviewMode, REVIEW_MODES, runReviewEngine, type ReviewMode } from '@detektive/engine';
 import { listHarnesses } from '@detektive/llm';
 import {
   createReviewHarness,
@@ -13,57 +13,100 @@ import {
 export interface ReviewOptions extends HarnessCliOptions {
   base: string;
   head: string;
-  budget: string;
-  confidence: string;
+  mode: string;
+  budget?: string;
+  confidence?: string;
   repo?: string;
   pr?: string;
+  cwd?: string;
   json: boolean;
 }
 
-export async function runReview(options: ReviewOptions): Promise<void> {
-  const budget = Number.parseInt(options.budget, 10);
-  const confidenceFloor = Number.parseFloat(options.confidence);
+function parseReviewMode(raw: string): ReviewMode {
+  if (isReviewMode(raw)) {
+    return raw;
+  }
+  throw new Error(`Invalid --mode "${raw}". Expected one of: ${REVIEW_MODES.join(', ')}.`);
+}
 
-  // Fail fast if harness config or API key is missing, before doing any work.
-  const harness = createReviewHarness(options);
+export async function runReview(options: ReviewOptions): Promise<void> {
+  const mode = parseReviewMode(options.mode);
+  const budget = options.budget !== undefined ? Number.parseInt(options.budget, 10) : undefined;
+  const confidenceFloor =
+    options.confidence !== undefined ? Number.parseFloat(options.confidence) : undefined;
+  const cwd = options.cwd ?? process.cwd();
+
+  // Detektive's canonical review pipeline uses read-only workspace tools by default.
+  const harness = createReviewHarness(
+    {
+      ...options,
+      agentic: options.agentic ?? true,
+    },
+    cwd,
+  );
 
   try {
-    // TODO: collect the diff (simple-git), run the harness to produce findings,
-    // compute fingerprints, apply inline/learned suppressions, then confidence-gate
-    // and budget-rank before emitting. For now, emit a valid empty result.
-    const modelLabel = harness.info.model ?? options.model;
-    const result: ReviewResult = {
-      schemaVersion: SCHEMA_VERSION,
-      repo: options.repo ?? 'unknown/unknown',
-      pr: options.pr ? Number.parseInt(options.pr, 10) : 1,
-      commit: options.head,
-      baseCommit: options.base,
-      createdAt: new Date().toISOString(),
-      findings: [],
-      metrics: {
-        posted: 0,
-        suppressed: 0,
-        budget,
-        confidenceFloor,
-        ...(modelLabel !== undefined ? { model: modelLabel } : {}),
-      },
-    };
+    const parsedMaxTurns =
+      options.maxTurns !== undefined ? Number.parseInt(options.maxTurns, 10) : undefined;
+    const output = await runReviewEngine({
+      cwd,
+      base: options.base,
+      head: options.head,
+      harness,
+      mode,
+      ...(budget !== undefined && Number.isFinite(budget) ? { budget } : {}),
+      ...(confidenceFloor !== undefined && Number.isFinite(confidenceFloor)
+        ? { confidenceFloor }
+        : {}),
+      ...(options.repo !== undefined ? { repo: options.repo } : {}),
+      ...(options.pr !== undefined ? { pr: Number.parseInt(options.pr, 10) } : {}),
+      ...(parsedMaxTurns !== undefined && Number.isFinite(parsedMaxTurns)
+        ? { maxTurns: parsedMaxTurns }
+        : {}),
+    });
 
     if (options.json) {
-      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify(output.result, null, 2)}\n`);
       return;
     }
 
+    const modelLabel = output.result.metrics.model ?? options.model;
     console.log(pc.bold('Detektive'), pc.dim(`review ${options.base}...${options.head}`));
-    console.log(pc.yellow('review orchestration not yet implemented — emitted empty result'));
     const providerNote =
       harness.info.provider !== undefined ? ` provider=${harness.info.provider}` : '';
     const modelNote = modelLabel !== undefined ? ` model=${modelLabel}` : '';
     console.log(
       pc.dim(
-        `budget=${budget} confidenceFloor=${confidenceFloor} harness=${harness.info.name}${providerNote}${modelNote}`,
+        `mode=${mode} harness=${harness.info.name}${providerNote}${modelNote} ` +
+          `candidates=${output.candidatesGenerated} verified=${output.candidatesKeptByVerifier} ` +
+          `posted=${output.result.metrics.posted} tokens=${output.usage.totalTokens} ` +
+          `tools=${output.usage.toolCalls} duration=${output.durationMs}ms`,
       ),
     );
+
+    if (output.result.findings.length === 0) {
+      console.log(pc.green('No findings above confidence floor.'));
+      return;
+    }
+
+    for (const finding of output.result.findings) {
+      if (finding.suppressed) continue;
+      const loc =
+        finding.endLine && finding.endLine > finding.line
+          ? `${finding.path}:${finding.line}-${finding.endLine}`
+          : `${finding.path}:${finding.line}`;
+      const badge =
+        finding.severity === 'security' || finding.severity === 'bug'
+          ? pc.red(`[${finding.severity}]`)
+          : pc.yellow(`[${finding.severity}]`);
+      console.log(
+        `\n${badge} ${pc.bold(loc)} ${pc.dim(`(${finding.rule}, conf=${finding.confidence.toFixed(2)})`)}`,
+      );
+      console.log(`  ${finding.message}`);
+      if (finding.rationale) {
+        console.log(pc.dim(`  ${finding.rationale}`));
+      }
+    }
   } finally {
     await harness.dispose?.();
   }
@@ -75,6 +118,7 @@ export function registerReviewCommand(program: Command): void {
     .description('Review the diff between two refs and emit findings.')
     .option('--base <ref>', 'base ref to diff against', 'origin/main')
     .option('--head <ref>', 'head ref to review', 'HEAD')
+    .option('--mode <mode>', `output strictness mode (${REVIEW_MODES.join('|')})`, 'human')
     .option('--harness <name>', `LLM harness (${listHarnesses().join('|')})`, 'detektive')
     .option(
       '--provider <name>',
@@ -89,13 +133,17 @@ export function registerReviewCommand(program: Command): void {
       `tool permission mode for agentic harnesses (${PERMISSION_MODES.join('|')})`,
       'read-only',
     )
-    .option('--max-turns <n>', 'max agentic turns for agent harnesses')
+    .option('--max-turns <n>', 'max agentic turns per pass')
     .option('--opencode-url <url>', 'explicit OpenCode server URL (for --harness opencode)')
     .option('--opencode-mode <mode>', `OpenCode backend mode (${OPENCODE_MODES.join('|')})`, 'auto')
-    .option('--budget <n>', 'max comments to post this run', '10')
-    .option('--confidence <n>', 'confidence floor 0..1 (findings below are dropped)', '0.7')
+    .option(
+      '--budget <n>',
+      'max comments to post this run (defaults by mode: human=10, thorough=40)',
+    )
+    .option('--confidence <n>', 'confidence floor 0..1 (defaults by mode: human=0.7, thorough=0.5)')
     .option('--repo <owner/name>', 'repository slug')
     .option('--pr <number>', 'pull request number')
+    .option('--cwd <path>', 'repository directory to review (defaults to current directory)')
     .option('--json', 'emit the raw ReviewResult as JSON', false)
     .action(runReview);
 }

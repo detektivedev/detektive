@@ -11,6 +11,11 @@
       "@detektive/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./prototypes": {
+      "@detektive/source": "./src/prototypes/index.ts",
+      "types": "./dist/prototypes/index.d.ts",
+      "import": "./dist/prototypes/index.js"
     }
   },
   "files": [

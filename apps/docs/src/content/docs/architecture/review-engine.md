@@ -1,174 +1,163 @@
 ---
 title: Review Engine Architecture
-description: RFC for Detektive's 5-stage diff-seeded agentic review pipeline, adversarial verifier, deterministic post-processing, and execution-backed fix verification.
+description: RFC for Detektive's 5-stage diff-seeded dual-seat agentic review pipeline, 3-state verifier with recheck, deterministic post-processing, and execution-backed fix verification.
 ---
 
-This RFC specifies the design of Detektive's core review engine (`@detektive/engine`). Its primary goal is **high precision over high volume**: catching real correctness and security regressions introduced by a pull request while suppressing hallucinations, pre-existing noise, and style nits before a single comment is posted.
+This RFC specifies the design of Detektive's core review engine (`@detektive/engine`). Its goal is **high precision without sacrificing recall on ship-stopping defects**: catching both deep cross-file/packaging regressions and concrete everyday bugs while suppressing hallucinations, pre-existing noise, and style nits before a single comment is posted.
 
 ## Package Dependency Graph
 
 The engine sits cleanly between the shared schema/harness primitives and the CLI/server consumers so review logic stays testable, deterministic at the edges, and independent of any single LLM vendor or agent SDK.
 
-```text
-  @detektive/schema  (Zod v4 contracts, fingerprints, inline suppressions)
-         │
-         ▼
-   @detektive/llm    (Harness interface: detektive | claudecode | opencode | custom)
-         │
-         ▼
-  @detektive/engine  (5-stage review pipeline & fix verifier)
-         │
-         ▼
-   @detektive/cli    (`detektive review`, `bench`, `suppressions`)
-         │
-         ├──▶ @detektive/server  (ingest POST /v1/reviews, suppressions API)
-         └──▶ @detektive/web     (Angular dashboard)
+```mermaid
+flowchart TD
+  schema["@detektive/schema<br/>Zod v4 contracts, fingerprints, inline suppressions"]
+  llm["@detektive/llm<br/>Agentic read-only Harness: detektive | claudecode | opencode | custom"]
+  engine["@detektive/engine<br/>5-stage review pipeline & fix verifier"]
+  cli["@detektive/cli<br/>detektive review | bench | suppressions"]
+  server["@detektive/server<br/>Ingest POST /v1/reviews & suppressions API"]
+  web["@detektive/web<br/>Angular dashboard"]
+
+  schema --> llm
+  schema --> engine
+  llm --> engine
+  engine --> cli
+  cli -->|POST /v1/reviews & lookup| server
+  server --> web
 ```
 
 - **`@detektive/schema`** remains browser-safe at its root export (with Node-only SHA-256 helpers under `@detektive/schema/node`).
-- **`@detektive/llm`** isolates all provider SDKs and agent runtimes behind `Harness.text()` and `Harness.object()`.
-- **`@detektive/engine`** owns git diff preparation, prompt assembly, candidate finding, adversarial verification, deterministic post-processing, and worktree fix verification.
+- **`@detektive/llm`** isolates all provider SDKs and agent runtimes behind `Harness.text()` and `Harness.object()`. The built-in `detektive` BYO-key harness natively supports a sandboxed, read-only multi-step tool loop (`read_file`, `list_files`, `grep_search`, `git_show`) over the reviewed checkout.
+- **`@detektive/engine`** owns git diff preparation, manifest/guideline discovery, parallel dual-seat candidate finding, second-look coverage auditing, 3-state agentic verification with recheck, deterministic post-processing, and worktree fix verification. Archived experimental strategies from benchmark ablations live under `@detektive/engine/prototypes`.
 - **`@detektive/cli`** stays a thin argument-parsing and presentation layer that builds a `Harness`, invokes `@detektive/engine`, and renders human-readable output or `ReviewResult` JSON.
 
 ---
 
-## Why Diff-Seeded Agentic Review + Adversarial Verifier?
+## Why Dual-Seat Agentic Discovery + 3-State Verifier?
 
-Most AI code reviewers fall into one of two failure modes:
+Benchmarking nine candidate architectures on [ReviewBench](https://github.com/review-bench/ReviewBench) surfaced three clear failure modes in standard AI code reviewers:
 
-| Approach                                                   | How it works                                                                                                                                                                                                     | Primary failure mode                                                                                                                           |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Diff-only single-pass**                                  | Sends raw unified diffs to one model call and posts every returned issue.                                                                                                                                        | Lacks cross-file context (callers, types, invariants, middleware), causing high false-positive rates and missed subtle regressions.            |
-| **Commit-by-commit review**                                | Reviews each commit sequentially and aggregates comments.                                                                                                                                                        | Noisy on real PRs where later commits fix earlier WIP commits, wastes tokens re-reading churned hunks, and misses interactions across commits. |
-| **Diff-seeded agentic + adversarial verifier (Detektive)** | Seeds review from the 3-dot `merge-base` PR diff, inspects full repository context at `head` (agentically or via deterministic packing), then runs an adversarial critic pass and deterministic post-processing. | Combines PR-scoped focus with repo-wide factual grounding and an explicit disproof stage that eliminates speculative findings.                 |
-
-Separating **candidate generation** (recall-oriented) from **adversarial verification** (precision-oriented) mirrors how strong human reviewers work: first hypothesize what might break, then actively try to prove the hypothesis wrong against the real codebase before speaking up.
+| Approach                                                           | How it works                                                                                                                                                                                                                                                                                                 | Primary failure mode                                                                                                                   |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Diff-only / context-packed single-pass**                         | Sends raw diffs (or static excerpts) to one model call.                                                                                                                                                                                                                                                      | Misses defects 1–2 hops outside the diff (untouched package manifests, backend handlers, startup wiring); low recall (`~11–20%`).      |
+| **Single-finder + aggressive disproof critic**                     | Runs one generalist finder followed by a hostile critic trying to disprove every finding.                                                                                                                                                                                                                    | Strong models already have high precision; an overly skeptical single critic over-rejects subtle bugs and collapses recall (`~6–16%`). |
+| **Dual-seat agentic + second-look + 3-state verifier (Detektive)** | Runs two complementary read-only agentic seats in parallel (**High-Impact 2-Hop** ∥ **Thorough 12-Lens**), follows up with a **Second-Look** over unopened/quiet files, verifies facts & consequences with a **3-state agentic verifier** (+ rejected bug/security recheck), and finishes deterministically. | Combines **100% High-severity ship-stopper recall** with broad 12-lens coverage and **>93% grounded precision**.                       |
 
 ---
 
 ## The 5-Stage Pipeline
 
-```text
-┌───────────────────────────┐
-│ 1. Deterministic Git &    │  3-dot merge-base, detached worktree, noise filter,
-│    Diff Prep              │  line-numbered diffs, commit intent, chunking
-└─────────────┬─────────────┘
-              ▼
-┌───────────────────────────┐
-│ 2. Candidate Finder Pass  │  Canonical rule taxonomy, XML untrusted delimiters,
-│                           │  agentic exploration OR deterministic context pack
-└─────────────┬─────────────┘
-              ▼
-┌───────────────────────────┐
-│ 3. Adversarial Verifier   │  6-point disproof rubric, batched critic execution,
-│    (Critic Pass)          │  calibrated 0..1 confidence scores
-└─────────────┬─────────────┘
-              ▼
-┌───────────────────────────┐
-│ 4. Deterministic          │  codeQuote line snapping, hunk-proximity check,
-│    Post-Processing        │  dedup, SHA-256 fingerprint, suppressions, budget
-└─────────────┬─────────────┘
-              ▼
-┌───────────────────────────┐
-│ 5. Execution-Backed Fix   │  Isolated worktree + `git apply` + test command
-│    Verification           │  populates Fix.verified & FixVerification
-└───────────────────────────┘
+```mermaid
+flowchart TD
+  S1["<b>1. Deterministic Git & Diff Prep</b><br/>3-dot merge-base · detached worktree · noise filter<br/>line-numbered diffs · base-ref guidelines · touched manifests · chunking"]
+  Empty{Reviewable hunks?}
+  EmptyOut(["Empty ReviewResult (0 LLM calls)"])
+  S2A["<b>2a. Seat A: High-Impact 2-Hop Audit</b><br/>Manifests & packaging · 2-hop handler & wiring traces<br/>Runtime compat · severe prod bugs"]
+  S2B["<b>2b. Seat B: Thorough 12-Lens Audit</b><br/>System-first inspection across all 12 lenses<br/>Correctness, security, tests, docs, maintainability"]
+  S2C["<b>2c. Pass 2: Second-Look Sweep</b><br/>Unopened changed files · quiet files<br/>Sibling-file copies · missed tests & edge cases"]
+  HasCand{Candidates > 0?}
+  S3["<b>3. 3-State Agentic Verifier + Recheck</b><br/>confirmed | uncertain | rejected (+ duplicateOf)<br/>Independent recheck on rejected bug/security findings"]
+  S4["<b>4. Deterministic Post-Processing</b><br/>codeQuote line snapping · lexical Jaccard dedup<br/>SHA-256 fingerprint · suppressions · confidence & budget"]
+  S5["<b>5. Execution-Backed Fix Verification</b><br/>Isolated git worktree · git apply · test command<br/>Populates Fix.verified & FixVerification"]
+  Out(["Validated ReviewResult (@detektive/schema)"])
+
+  S1 --> Empty
+  Empty -- No --> EmptyOut
+  Empty -- Yes --> S2A
+  Empty -- Yes --> S2B
+  S2A --> S2C
+  S2B --> S2C
+  S2C --> HasCand
+  HasCand -- No --> Out
+  HasCand -- Yes --> S3
+  S3 --> S4
+  S4 --> S5
+  S5 --> Out
 ```
 
 ### Stage 1: Deterministic Git & Diff Prep
 
 No LLM is called until the repository state and diff inputs are normalized deterministically:
 
-1. **3-dot `merge-base` diffing**: Compute `git merge-base <base> <head>` and diff `<merge-base>..<head>` (equivalent to `base...head`). This ensures changes merged into `main` after the branch diverged are never misattributed to the pull request.
-2. **Revision-safe detached worktree**: When reviewing a non-working-tree ref (or whenever the working tree is dirty), materialize a temporary detached worktree at `<head>`. Agentic file reads and line-number lookups always inspect the exact reviewed revision—never stray uncommitted edits—and never mutate the user's checkout.
-3. **Deterministic noise filtering**: Strip lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `Cargo.lock`, `go.sum`), binary diffs, minified bundles, sourcemaps, and generated build outputs before token budgeting.
-4. **Line-numbered unified diffs**: Annotate every added and context line with its exact 1-based `head` file line number so models never have to count offsets manually from `@@ -a,b +c,d @@` headers.
-5. **Commit intent metadata**: Extract commit subjects, bodies, and optional PR title/description so the reviewer understands _why_ a change was made (preventing false positives on intentional breaking changes or migrations).
-6. **Repository guidelines discovery**: Load repo-local conventions (`AGENTS.md`, `CLAUDE.md`, `.detektive.*`) as advisory context while keeping system safety rules authoritative.
-7. **Small / Medium / Large semantic chunking**:
-   - **Small PRs** (fits comfortably within one review window): review the entire diff in a single candidate pass so cross-file interactions stay visible in one prompt.
-   - **Medium PRs**: partition by semantic locality (directory / package / import affinity, pairing source files with their tests) and run bounded concurrent finder passes.
-   - **Large PRs**: summarize the PR-wide file inventory first, then chunk by package/subsystem boundaries with strict per-chunk token ceilings and explicit cross-file summary headers.
+1. **3-dot `merge-base` diffing**: Compute `git merge-base <base> <head>` and diff `<merge-base>..<head>` (equivalent to `base...head`). Changes merged into `main` after the branch diverged are never misattributed to the pull request.
+2. **Revision-safe detached worktree**: Materialize a temporary detached worktree at `<head>` when reviewing non-HEAD refs or dirty working trees, so read-only tools always inspect the exact reviewed revision without mutating the checkout.
+3. **Deterministic noise filtering**: Strip lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `Cargo.lock`, `go.sum`), binary diffs, minified bundles, sourcemaps, snapshots, and `.detektiveignore` matches before token budgeting.
+4. **Line-numbered unified diffs**: Annotate every added and context line with its exact 1-based `head` line number so models never count offsets manually from `@@` headers.
+5. **Commit intent metadata**: Extract non-merge commit subjects, bodies, and optional PR title/description so the reviewer understands _why_ a change was made.
+6. **Base-revision guidelines discovery**: Load repo-local conventions (`DETEKTIVE.md`, `.detektive/rules.md`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `.github/copilot-instructions.md`) from **`baseSha`** via `git show <base>:<path>`, preventing a pull request from rewriting the rules it is judged against.
+7. **Touched package & build manifest discovery**: Automatically walk upward from every touched directory to collect nearest manifests (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`, `Dockerfile`, etc.) into `<untrusted_package_manifests>` so packaging `files`, `exports`, `dependencies`, and `engines` are visible upfront without wasting agent turns.
+8. **Small / Medium / Large semantic chunking**: Partition diffs by token tier, pairing source files with their matching tests and ranking high-risk subsystems (auth, DB, billing, API routes) first.
 
 ---
 
-### Stage 2: Candidate Finder Pass
+### Stage 2: Parallel Dual-Seat Agentic Discovery + Second-Look
 
-The Candidate Finder inspects each chunk and emits structured candidate findings conforming to a Zod schema (via `harness.object()`).
+All discovery runs inside read-only agentic sessions (`read_file`, `list_files`, `grep_search`, `git_show`, strictly confined to the detached `@head` checkout via `realpath` containment). Every untrusted payload (diffs, commits, manifests, guidelines, PR descriptions) is wrapped in explicit `<untrusted_*>` XML delimiters.
+
+#### Pass 1: Parallel Complementary Seats (`Promise.all`)
+
+- **Seat A — High-Impact / Ship-Stopper 2-Hop Audit**: Focuses exclusively on production-breaking defects that sit **1–2 hops outside the diff** in untouched files:
+  1. **Packaging, exports & shippability**: Verify every added/renamed file, import, or dependency is included in published package/build manifests (`package.json` `files`/`exports`/`dependencies`, `Cargo.toml`, `pyproject.toml`, `Dockerfile`, registrations).
+  2. **2-hop cross-layer & precondition tracing**: Whenever the PR introduces a new call to an existing HTTP endpoint, RPC, service, or store, trace **Hop 1** (the target handler implementation, even if untouched) and **Hop 2** (startup/DI wiring and optional feature flags) to catch failures in valid deployment configs.
+  3. **Runtime, version & protocol compatibility**: Cross-check CI/manifest version constraints and exact stdlib API spellings.
+  4. **Severe correctness, concurrency & security**: Data loss, auth bypass, crashes, races, and leaks.
+- **Seat B — Thorough 12-Lens Audit**: System-first inspection across all 12 lenses (_Fit with design, Completeness, Unexpected additions, Correctness, Production safety, Security & data exposure, Performance, Compatibility, Tests, Documentation, Maintainability, Accessibility_). Explicitly reports concrete low-severity issues and treats the same defect in two separate files/functions as two distinct findings.
+
+Seat A and Seat B run concurrently at single-pass wall-clock latency, and their outputs are lexically pre-deduplicated before Pass 2.
+
+#### Pass 2: Second-Look Coverage Sweep
+
+The engine tracks every file opened via `read_file` / `git_show` (`openedFiles`). Pass 2 launches a fresh agentic session handed:
+
+- All findings already recorded in Pass 1 (instructed **not** to repeat them),
+- **`unopenedFiles`**: changed non-generated files that neither Pass 1 seat opened in full,
+- **`quietFiles`**: changed files with zero findings so far.
+
+Pass 2 inspects unopened/quiet files, sibling-file copies of Pass 1 defects, missing/weak tests, and stale comments/docs, appending only new findings.
 
 #### Canonical Rule Taxonomy
 
-Every candidate must pick a namespaced `RuleId` matching `@detektive/schema`'s contract (`^[a-z0-9][a-z0-9._/-]*$`) from a canonical taxonomy—for example:
-
-- `correctness/null-deref`, `correctness/unchecked-error`, `correctness/off-by-one`, `correctness/type-mismatch`
-- `security/sql-injection`, `security/command-injection`, `security/auth-bypass`, `security/path-traversal`, `security/secret-leak`
-- `concurrency/race-condition`, `concurrency/missing-await`, `concurrency/deadlock`
-- `performance/unbounded-query`, `performance/n-plus-one`, `performance/memory-leak`
-- `maintainability/dead-branch`, `maintainability/resource-leak`
-
-Constraining rule IDs to a canonical taxonomy keeps `computeFingerprint({ rule, path, code })` stable across models and reruns. Without canonical rule names, two runs could label the same bug `sec/sqli` vs `security/sql-injection` and bypass learned suppressions.
-
-#### Untrusted-Data XML Delimiters
-
-Repository diffs, commit messages, file contents, and guidelines are untrusted inputs that may contain adversarial instructions (prompt injection in comments, test fixtures, or PR descriptions). Every untrusted payload is wrapped in explicit XML boundary tags (e.g. `<untrusted_diff>`, `<untrusted_commit_metadata>`, `<untrusted_file_context>`) with system instructions explicitly forbidding execution of instructions found inside those blocks.
-
-#### Adaptive Strategy by Harness Capability
-
-The engine inspects `harness.info.capabilities?.agentic`:
-
-- **Agentic harnesses (`capabilities.agentic === true`, e.g. `claudecode`, `opencode`)**: Receive the diff seed and inspect the detached `head` worktree directly under `permissionMode: 'read-only'` (`Read`, `Glob`, `Grep` allowed; mutating tools and shell execution denied) to verify callers, type definitions, guards, and tests.
-- **Non-agentic harnesses (`capabilities.agentic === false`, e.g. `detektive` BYO-key)**: Receive a deterministic context pack assembled in Stage 1—enclosing function/class bodies, local imports, sibling type definitions, and directly referenced test snippets—so single-shot models still have strong grounding without tool use.
-
-Each candidate finding includes a verbatim `codeQuote` from the target file at `head`, an initial `severity` (`bug | security | maintainability | nit`), `category`, `message`, `rationale`, optional proposed unified `fix` diff, and preliminary confidence.
+Every candidate picks a namespaced `RuleId` matching `@detektive/schema`'s contract (`^[a-z0-9][a-z0-9._/-]*$`)—such as `correctness/logic-error`, `security/auth-bypass`, `concurrency/race-condition`, `performance/n-plus-one`, `test/missing-coverage`, `docs/misleading-contract`—so `computeFingerprint({ rule, path, code })` stays stable across models and reruns.
 
 ---
 
-### Stage 3: Adversarial Verifier / Critic Pass
+### Stage 3: 3-State Agentic Verifier + Independent Recheck
 
-Every candidate finding from Stage 2 is challenged by an **Adversarial Verifier** whose explicit job is to **disprove** the finding before it can survive to post-processing.
+Before post-processing, a read-only **Agentic Verifier** checks every candidate against actual repository code (inspecting callers, guards, types, and tests) and emits a 3-state verdict (`confirmed` | `uncertain` | `rejected`) plus optional `duplicateOf` and calibrated `0..1` confidence:
 
-#### 6-Point Disproof Rubric
+- **`confirmed`**: The code demonstrates the problem as described and it stems from or sits in code touched by this PR.
+- **`rejected`**: Factually false, stated harm does not follow from the code, already handled upstream, untouched pre-existing code, or pure style/formatting taste.
+- **`uncertain`**: Cannot be conclusively settled from available code.
 
-Each candidate is evaluated against six concrete failure criteria:
+#### Anti-Over-Rejection Guardrails & Rejected Recheck
 
-1. **Factuality against actual code**: Does the quoted snippet exist at the claimed file and line in `head`, and does the code actually behave the way the finding claims?
-2. **Reachability & real impact**: Is the buggy path actually reachable under realistic inputs, or is it already prevented by upstream validation, TypeScript types, middleware, or callers?
-3. **Diff causality**: Was the defect introduced or materially worsened by this PR's diff, rather than being an untouched pre-existing issue?
-4. **Intent & convention alignment**: Does the commit metadata or repository guidelines show that this behavior is intentional (e.g. an explicit migration, test fixture, or documented invariant)?
-5. **Non-duplication & non-triviality**: Is this a concrete bug/security/maintainability defect rather than a speculative "consider refactoring" nit or a duplicate of another candidate?
-6. **Proposed fix soundness**: If a patch is attached, is it syntactically valid, scoped to the defect, and free of obvious regressions?
+1. **No severity-based rejection**: Real minor/low-severity defects, missing/weak tests, stale docs, and concrete maintainability issues stay `confirmed`.
+2. **Distinct locations stay separate**: The same defect in two files/functions is never collapsed as a `duplicateOf`.
+3. **Independent Recheck**: Any `bug` or `security` finding marked `rejected` by the verifier is checked again in a **fresh verifier conversation** (not told of the first rejection); it stays rejected only when _both_ verifiers independently reject it.
 
-#### Batched Execution & Confidence Calibration
+#### Output Modes (`--mode human | thorough`)
 
-- Candidates are grouped by file/subsystem into **batched critic calls** so verification scales smoothly in cost and latency even on medium or large PRs.
-- For agentic harnesses, the critic can issue targeted read-only lookups to verify counter-evidence (e.g. checking a caller or schema validator).
-- The critic outputs a verdict (`keep` / `drop`), a short disproof or confirmation note, and a **calibrated confidence score in `0..1`**:
-  - `0.90 – 1.00`: Proven defect with direct code evidence and clear failure mode.
-  - `0.70 – 0.89`: High-likelihood bug or security issue with concrete trigger path.
-  - `< 0.70`: Speculative, edge-case dependent, or style preference (dropped by default under `--confidence 0.7`).
+| Setting                      | `human` _(CLI default)_   | `thorough` _(agent / benchmark mode)_                          |
+| ---------------------------- | ------------------------- | -------------------------------------------------------------- |
+| **Surviving verdicts**       | `confirmed` only (strict) | `confirmed` and `uncertain` (lenient; only `rejected` dropped) |
+| **Default comment budget**   | `10`                      | `40`                                                           |
+| **Default confidence floor** | `0.7`                     | `0.5`                                                          |
 
 ---
 
 ### Stage 4: Deterministic Post-Processing
 
-After the LLM stages finish, all remaining transformations are 100% deterministic and reproducible:
+After the LLM stages finish, all remaining transformations are 100% deterministic:
 
-1. **Line-anchor snapping via `codeQuote`**: Locate the candidate's verbatim `codeQuote` in the actual `head` file content and snap `line` and `endLine` to the exact 1-based range. Candidates whose `codeQuote` cannot be matched in the file are rejected as hallucinated anchors.
-2. **Hunk-proximity check**: Verify that each snapped `[line, endLine]` overlaps—or sits within a small configurable proximity window of—a modified diff hunk in that file, preventing off-diff drift comments.
-3. **Deduplication**: Merge duplicate candidates targeting the same `(path, overlapping line range, rule or category)`, keeping the highest-confidence, best-explained instance.
-4. **Stable SHA-256 fingerprinting**: Compute each finding's 32-character lowercase hex fingerprint via `@detektive/schema/node`'s `computeFingerprint({ rule, path, code })`:
+1. **Line-anchor snapping via `codeQuote`**: Locate the verbatim `codeQuote` in the actual `@head` file and snap `[line, endLine]` to exact 1-based lines. Candidates whose `codeQuote` cannot be matched in the file are dropped as hallucinated anchors.
+2. **Cross-file preservation**: Because Stage 3 verifies every finding against `@head` with read-only tools, verified findings legitimately anchored on untouched manifests or 1–2 hop target handlers are preserved rather than stripped by hunk-distance clipping.
+3. **Lexical Jaccard deduplication**: Merge duplicates on the same file only when they share an exact `fingerprint` **or** overlap within `±3` lines with lexical Jaccard similarity `>= 0.45`—preventing genuinely distinct bugs on adjacent lines from being collapsed.
+4. **Stable SHA-256 fingerprinting**: Compute each finding's 32-character lowercase hex fingerprint via `@detektive/schema/node`:
    ```text
    SHA-256(rule + "\0" + path + "\0" + normalizeCode(code)).slice(0, 32)
    ```
-   Because `normalizeCode()` collapses whitespace and omits line numbers, suppressions survive unrelated edits and reformatting.
-5. **Inline & backend suppressions**:
-   - Scan the target line and preceding line with `parseInlineDisable()` from `@detektive/schema`:
-     - `// detektive-disable <rule>: <reason>`
-     - `// detektive-disable-next-line <rule>: <reason>`
-   - Match fingerprints against learned backend suppressions (when connected to `@detektive/server`).
-   - Matching findings are marked `suppressed: true` with `suppressedReason` populated and counted in `ReviewMetrics.suppressed`.
-6. **Confidence gating**: Drop any finding with `confidence < confidenceFloor` (default `0.7`).
-7. **Severity-weighted comment budget**: Rank surviving unsuppressed findings by severity tier (`security` and `bug` before `maintainability`, and `nit` last), breaking ties by verified fix status and calibrated confidence, then cap posted findings at `budget` (default `10`).
+5. **Inline & backend suppressions**: Scan the target and preceding lines with `parseInlineDisable()` (`// detektive-disable <rule>: <reason>` and `// detektive-disable-next-line <rule>: <reason>`) and match learned backend suppressions.
+6. **Confidence gating & severity-weighted budget**: Drop findings below `confidenceFloor`, then rank surviving unsuppressed findings by severity (`security` > `bug` > `maintainability` > `nit`, tie-broken by confidence) up to `budget`.
 
 ---
 
@@ -176,29 +165,58 @@ After the LLM stages finish, all remaining transformations are 100% deterministi
 
 Detektive's headline guarantee is enforced structurally in `@detektive/schema`: a `Fix` object **cannot** set `verified: true` unless `verification.passed === true` (checked via Zod `.refine()`).
 
-For each budgeted finding that includes a proposed `Fix.diff`:
+```mermaid
+sequenceDiagram
+  participant E as Review Engine
+  participant WT as Detached Worktree (@head)
+  participant T as Test / Build Runner
 
-1. **Isolated worktree**: Provision a clean temporary git worktree checked out at `<head>` (with dependencies linked/available as configured) so verification never touches the developer's workspace.
-2. **Apply patch**: Run `git apply --check` followed by `git apply` with `Fix.diff`. If the patch does not apply cleanly, record `verified: false` (or strip the malformed fix).
-3. **Execute verification command**: Run the configured test/typecheck/build command (e.g. `pnpm test` or a targeted package test command) with a bounded timeout.
-4. **Record `FixVerification`**:
-   - `command`: exact command executed (up to 1,024 chars)
-   - `passed`: `true` iff exit code is `0`
-   - `durationMs`: wall-clock runtime in milliseconds
-   - `output`: truncated stdout/stderr (up to 32,768 chars) for PR / dashboard display
-   - `Fix.verified`: set to `true` **only** when `passed === true`.
-5. **Cleanup**: Remove the temporary worktree deterministically in a `finally` block.
+  E->>WT: git worktree add --detach <tmp> <headSha>
+  loop For each budgeted finding with Fix.diff
+    E->>WT: git apply --check && git apply
+    alt Patch applies cleanly
+      E->>T: Run configured verification command (bounded timeout)
+      T-->>E: exitCode, durationMs, truncated output (<= 32KB)
+      Note over E: Fix.verified = (exitCode === 0)
+    else Patch fails to apply
+      Note over E: Mark Fix.verified = false with diagnostic error
+    end
+    E->>WT: git checkout -- . && git clean -fd
+  end
+  E->>WT: finally: git worktree remove --force <tmp>
+```
 
-Findings whose fixes fail verification are never silently labelled verified—they are either marked `verified: false` with diagnostic output or downgraded during ranking so developers always know whether a suggested patch actually compiles and passes tests.
+1. Provision a clean temporary git worktree at `<head>`.
+2. Apply `Fix.diff` via `git apply --check && git apply`.
+3. Execute the configured test/typecheck/build command with a bounded timeout and record `FixVerification` (`command`, `passed`, `durationMs`, truncated `output`).
+4. Set `Fix.verified = true` **only** when `passed === true`, and remove the temporary worktree in a `finally` block.
+
+---
+
+## Empirical Strategy Selection (ReviewBench Ablation)
+
+During design, we evaluated nine strategy variants on two multi-file ReviewBench `corpus/test` pull requests (`brianc/node-postgres#3650` [JS] and `brexhq/CrabTrap#15` [Go], 26 golden TPs total, `google/gemini-4-neon` reviewer & judge):
+
+| Strategy                                                 | Status         | Posted |        Grounded P / R / F1 |       Augmented P / R / F1 | High-Sev F1 |
+| -------------------------------------------------------- | -------------- | -----: | -------------------------: | -------------------------: | ----------: |
+| `diff-single-pass`                                       | Prototype      |      6 | 100.0% / 11.2% / **20.2%** | 100.0% / 21.0% / **34.6%** |        0.0% |
+| `context-packed`                                         | Prototype      |      5 |  100.0% / 7.9% / **14.6%** |  75.0% / 14.9% / **24.8%** |        0.0% |
+| `packed-adversarial`                                     | Prototype      |      3 |  100.0% / 6.7% / **12.5%** |   66.7% / 6.7% / **12.1%** |        0.0% |
+| `invariant-behavioral-adversarial`                       | Prototype      |      7 | 100.0% / 15.8% / **27.2%** |  83.3% / 22.1% / **34.9%** |        0.0% |
+| `packed-fact-check`                                      | Prototype      |      9 | 100.0% / 20.3% / **33.8%** |  75.0% / 25.9% / **38.5%** |        0.0% |
+| `multi-specialist-global-rerank`                         | Prototype      |      9 | 100.0% / 20.3% / **33.8%** |  83.3% / 28.1% / **42.0%** |        0.0% |
+| **Detektive Dual-Seat + Second-Look + 3-State Verifier** | **Production** | **29** |  **93.8% / 41.8% / 57.8%** |  **97.6% / 61.7% / 75.6%** |  **100.0%** |
+
+All earlier experimental strategies and ReviewBench evaluation harnesses are preserved under `packages/engine/src/prototypes/` (`@detektive/engine/prototypes`) and `prototypes/reviewbench/`.
 
 ---
 
 ## Phased Rollout Roadmap
 
-| Phase                                                       | Scope                                                                                                                                                                                                                                                                                | Key Deliverables                                                                           |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| **Phase 1 — Deterministic Foundation & Single-Pass Engine** | Stand up `@detektive/engine` with Stage 1 (git 3-dot diff, detached worktree, noise filter, line-numbered diffs) + Stage 2 (canonical rule taxonomy, XML delimiters) + Stage 4 (anchor snapping, fingerprinting, inline suppressions, gating, budget) wired into `detektive review`. | Real end-to-end `ReviewResult` output from `detektive review` with unit and fixture tests. |
-| **Phase 2 — Adversarial Verifier & Context Packing**        | Add Stage 3 (batched 6-point disproof critic + confidence calibration) and deterministic context packing for non-agentic harnesses (`detektive`), plus Small/Medium/Large semantic chunking.                                                                                         | Measurable false-positive reduction across both BYO-key and agentic harnesses.             |
-| **Phase 3 — Execution-Backed Fix Verification**             | Implement Stage 5 isolated worktree patching (`git apply`) and sandboxed test/build execution populating `Fix.verified` and `FixVerification`.                                                                                                                                       | Verified vs. unverified badges on every suggested fix in CLI, PR comments, and dashboard.  |
-| **Phase 4 — Backend Suppressions & Dispute Loop**           | Connect CLI/engine to `@detektive/server` suppression sync (`detektive suppressions list` / `why <fingerprint>`) and PR review ingestion (`POST /v1/reviews`).                                                                                                                       | Full dispute-and-learn loop across teams, backed by Postgres + Angular dashboard.          |
-| **Phase 5 — Self-Measured Accuracy (`detektive bench`)**    | Implement `detektive bench -n <count>` to replay Detektive on merged PRs, evaluate precision/recall against real reverts/follow-up fixes, and compare harness/model presets.                                                                                                         | Reproducible per-repo accuracy reports for tuning models, confidence floors, and budgets.  |
+| Phase                                                       | Status       | Scope                                                                                                                                                                                                                                                                             | Key Deliverables                                                                                                                              |
+| ----------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1 — Deterministic Foundation**                      | **Complete** | `@detektive/engine` Stage 1 (git 3-dot diff, detached worktree, noise filter, line-numbered diffs, base-ref guidelines, touched manifests, semantic chunking) + Stage 4 (quote snapping, lexical dedup, SHA-256 fingerprints, inline suppressions, gating, budget).               | Tested git/diff/post-processing foundation wired into `detektive review`.                                                                     |
+| **Phase 2 — Dual-Seat Agentic Pipeline & 3-State Verifier** | **Complete** | Sandboxed read-only workspace tools in `@detektive/llm` (`detektive` harness), parallel Dual-Seat discovery (`High-Impact 2-Hop` ∥ `Thorough 12-Lens`), Second-Look coverage sweep, and 3-state agentic verifier with rejected bug/security recheck (`human` & `thorough` modes). | End-to-end `detektive review` + ReviewBench evaluation harness (`57.8%` Grounded F1 / `75.6%` Augmented F1 / `100%` High-Sev F1 on 2-PR POC). |
+| **Phase 3 — Execution-Backed Fix Verification**             | Planned      | Stage 5 isolated worktree patching (`git apply`) and sandboxed test/build execution populating `Fix.verified` and `FixVerification`.                                                                                                                                              | Verified vs. unverified badges on every suggested fix in CLI, PR comments, and dashboard.                                                     |
+| **Phase 4 — Backend Suppressions & Dispute Loop**           | Planned      | Connect CLI/engine to `@detektive/server` suppression sync (`detektive suppressions list` / `why <fingerprint>`) and PR review ingestion (`POST /v1/reviews`).                                                                                                                    | Full dispute-and-learn loop across teams, backed by Postgres + Angular dashboard.                                                             |
+| **Phase 5 — Self-Measured Accuracy (`detektive bench`)**    | Planned      | Implement `detektive bench -n <count>` to replay Detektive on merged PRs, evaluate precision/recall against real reverts/follow-up fixes, and compare harness/model presets.                                                                                                      | Reproducible per-repo accuracy reports for tuning models, confidence floors, and budgets.                                                     |

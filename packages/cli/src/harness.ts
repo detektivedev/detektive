@@ -30,6 +30,7 @@ export interface HarnessCliOptions {
   harness: string;
   provider?: string;
   model?: string;
+  agentic?: boolean;
   permissionMode: string;
   maxTurns?: string;
   opencodeUrl?: string;
@@ -75,12 +76,15 @@ function parseOptionalPositiveInt(raw: string | undefined, flag: string): number
 export const HARNESS_CONFIG_BUILDERS = new Map<string, HarnessConfigBuilder>([
   [
     'detektive',
-    ({ options, cwd }) =>
+    ({ options, cwd, permissionMode, maxTurns }) =>
       ({
         harness: 'detektive',
         provider: (options.provider ?? DEFAULT_DETEKTIVE_PROVIDER) as ProviderName,
         model: options.model ?? DEFAULT_DETEKTIVE_MODEL,
         cwd,
+        ...(options.agentic ? { agentic: true } : {}),
+        permissionMode,
+        ...(maxTurns !== undefined ? { maxTurns } : {}),
       }) satisfies DetektiveHarnessConfig,
   ],
   [

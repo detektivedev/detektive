@@ -89,6 +89,20 @@ export interface DetektiveHarnessConfig {
   apiKey?: string;
   /** Optional default working directory. */
   cwd?: string;
+  /**
+   * Enable Detektive's built-in read-only agentic tool loop (`read_file`, `list_files`,
+   * `grep_search`, `git_show`) backed by Vercel AI SDK multi-step tool calling.
+   * Defaults to `false`.
+   */
+  agentic?: boolean;
+  /** Tool permission policy when `agentic` is enabled (defaults to `'read-only'`). */
+  permissionMode?: HarnessPermissionMode;
+  /** Maximum number of agentic tool-loop steps (defaults to `12`). */
+  maxTurns?: number;
+  /** Optional allowlist of built-in read-only tool names. */
+  allowedTools?: readonly string[];
+  /** Optional denylist of built-in read-only tool names. */
+  disallowedTools?: readonly string[];
   /** Optional pre-configured Vercel AI SDK `LanguageModel` instance (overrides provider/apiKey). */
   languageModel?: LanguageModel;
 }

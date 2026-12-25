@@ -26,6 +26,11 @@ export interface GuidelineDoc {
 
 export interface CollectRepoGuidelinesOptions {
   readonly maxChars?: number;
+  /**
+   * Optional git ref (e.g. `baseSha`) to read project guidelines from instead of
+   * the working tree, preventing a PR from rewriting the rules it is reviewed against.
+   */
+  readonly baseRef?: string;
 }
 
 const DEFAULT_MAX_COMMITS = 50;
@@ -214,6 +219,103 @@ async function tryReadRegularFile(fullPath: string): Promise<string | undefined>
   }
 }
 
+export interface ManifestDoc {
+  readonly path: string;
+  readonly content: string;
+  readonly truncated: boolean;
+}
+
+export interface CollectTouchedManifestsOptions {
+  readonly maxChars?: number;
+  readonly maxPerFileChars?: number;
+}
+
+const MANIFEST_FILENAMES: readonly string[] = [
+  'package.json',
+  'Cargo.toml',
+  'pyproject.toml',
+  'setup.cfg',
+  'go.mod',
+  'composer.json',
+  'Gemfile',
+  'Package.swift',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
+  'Dockerfile',
+];
+
+const DEFAULT_MANIFEST_MAX_CHARS = 10_000;
+const DEFAULT_MANIFEST_PER_FILE_CHARS = 3_500;
+
+/**
+ * Discover and read package/build manifest files (`package.json`, `Cargo.toml`,
+ * `pyproject.toml`, `go.mod`, etc.) in ancestor directories of files touched by
+ * the PR so reviewers immediately see packaging `files`/`exports`/dependencies/engines.
+ */
+export async function collectTouchedManifests(
+  reviewCwd: string,
+  touchedPaths: readonly string[],
+  options?: CollectTouchedManifestsOptions,
+): Promise<readonly ManifestDoc[]> {
+  const maxChars = options?.maxChars ?? DEFAULT_MANIFEST_MAX_CHARS;
+  const maxPerFileChars = options?.maxPerFileChars ?? DEFAULT_MANIFEST_PER_FILE_CHARS;
+  if (maxChars <= 0 || touchedPaths.length === 0) {
+    return [];
+  }
+
+  // Walk directories from deepest touched package directory upward to root
+  const dirSet = new Set<string>();
+  for (const raw of touchedPaths) {
+    const normalized = raw.replaceAll('\\', '/').replace(/^\.\/+/, '');
+    const segments = normalized.split('/').filter((s) => s.length > 0);
+    segments.pop(); // drop filename
+    while (segments.length > 0) {
+      dirSet.add(segments.join('/'));
+      segments.pop();
+    }
+    dirSet.add('');
+  }
+
+  // Deepest directories first so package-local manifests take priority over monorepo root
+  const orderedDirs = [...dirSet].sort((a, b) => {
+    const depthDiff = b.split('/').filter(Boolean).length - a.split('/').filter(Boolean).length;
+    return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
+  });
+
+  const docs: ManifestDoc[] = [];
+  const visited = new Set<string>();
+  let remaining = maxChars;
+
+  for (const dir of orderedDirs) {
+    if (remaining <= 0) break;
+    for (const filename of MANIFEST_FILENAMES) {
+      if (remaining <= 0) break;
+      const relPath = dir.length > 0 ? `${dir}/${filename}` : filename;
+      if (visited.has(relPath)) continue;
+      visited.add(relPath);
+
+      const content = await tryReadRegularFile(path.join(reviewCwd, relPath));
+      if (content === undefined) continue;
+
+      const limit = Math.min(maxPerFileChars, remaining);
+      if (content.length <= limit) {
+        docs.push({ path: relPath, content, truncated: false });
+        remaining -= content.length;
+      } else {
+        const cut =
+          limit > TRUNCATION_SUFFIX.length
+            ? `${content.slice(0, limit - TRUNCATION_SUFFIX.length)}${TRUNCATION_SUFFIX}`
+            : content.slice(0, limit);
+        docs.push({ path: relPath, content: cut, truncated: true });
+        remaining -= cut.length;
+      }
+    }
+  }
+
+  return docs;
+}
+
 /**
  * Discover and read repository review guidelines in priority order up to `maxChars`
  * (default 12,000):
@@ -240,9 +342,25 @@ export async function collectRepoGuidelines(
     '.detektive/rules.md',
     'AGENTS.md',
     'CLAUDE.md',
+    'CONTRIBUTING.md',
     ...scopedAgents,
     '.github/copilot-instructions.md',
   ];
+
+  const baseRef = options?.baseRef;
+  const git = baseRef !== undefined ? simpleGit({ baseDir: reviewCwd }) : undefined;
+
+  async function readGuideline(relPath: string): Promise<string | undefined> {
+    if (git && baseRef !== undefined) {
+      try {
+        const raw = await git.show([`${baseRef}:${relPath}`]);
+        return raw.includes('\u0000') ? undefined : raw;
+      } catch {
+        return undefined;
+      }
+    }
+    return tryReadRegularFile(path.join(reviewCwd, relPath));
+  }
 
   const docs: GuidelineDoc[] = [];
   const visited = new Set<string>();
@@ -257,8 +375,7 @@ export async function collectRepoGuidelines(
     }
     visited.add(relPath);
 
-    const fullPath = path.join(reviewCwd, relPath);
-    const content = await tryReadRegularFile(fullPath);
+    const content = await readGuideline(relPath);
     if (content === undefined) {
       continue;
     }

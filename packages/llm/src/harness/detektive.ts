@@ -1,7 +1,15 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
-import { generateText, Output, type LanguageModel } from 'ai';
+import {
+  generateText,
+  NoOutputGeneratedError,
+  Output,
+  stepCountIs,
+  type LanguageModel,
+  type ToolSet,
+} from 'ai';
+import { buildStructuredPrompt, parseStructuredOutput, zodToJsonSchema } from '../structured.js';
 import type {
   CompleteOptions,
   DetektiveHarnessConfig,
@@ -9,6 +17,9 @@ import type {
   ProviderName,
   StructuredOptions,
 } from '../types.js';
+import { createReadOnlyWorkspaceTools } from './workspace-tools.js';
+
+const DEFAULT_MAX_TURNS = 12;
 
 const ENV_KEYS: Record<ProviderName, string> = {
   anthropic: 'ANTHROPIC_API_KEY',
@@ -72,15 +83,97 @@ function emitUsage(
   });
 }
 
+function resolveActiveTools(
+  config: DetektiveHarnessConfig,
+  opts: CompleteOptions,
+): { tools: ToolSet; maxTurns: number } | undefined {
+  const explicitlyDisabled = opts.allowedTools?.length === 0;
+  if (explicitlyDisabled) {
+    return undefined;
+  }
+
+  const explicitlyEnabled = (opts.allowedTools?.length ?? 0) > 0;
+  const isAgentic = config.agentic === true || explicitlyEnabled;
+  if (!isAgentic) {
+    return undefined;
+  }
+
+  const cwd = opts.cwd ?? config.cwd ?? process.cwd();
+  const allowedTools = opts.allowedTools ?? config.allowedTools;
+  const disallowedTools = opts.disallowedTools ?? config.disallowedTools;
+  const tools = createReadOnlyWorkspaceTools({
+    cwd,
+    ...(allowedTools !== undefined ? { allowedTools } : {}),
+    ...(disallowedTools !== undefined ? { disallowedTools } : {}),
+    ...(opts.onEvent !== undefined ? { onEvent: opts.onEvent } : {}),
+  });
+
+  if (Object.keys(tools).length === 0) {
+    return undefined;
+  }
+
+  const maxTurns = Math.max(2, opts.maxTurns ?? config.maxTurns ?? DEFAULT_MAX_TURNS);
+  return { tools, maxTurns };
+}
+
+function summarizeStepsForSynthesis(
+  steps: readonly {
+    readonly text: string;
+    readonly toolCalls: readonly { readonly toolName: string; readonly input: unknown }[];
+    readonly toolResults: readonly { readonly toolName: string; readonly output: unknown }[];
+  }[],
+): string {
+  const parts: string[] = [];
+  let charBudget = 120_000;
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    if (!step) continue;
+    const stepLines: string[] = [];
+
+    if (step.text.trim().length > 0) {
+      stepLines.push(`Assistant notes:\n${step.text.trim()}`);
+    }
+    for (let j = 0; j < step.toolResults.length; j += 1) {
+      const tr = step.toolResults[j];
+      if (!tr) continue;
+      const tc = step.toolCalls[j];
+      const inputSummary = tc ? JSON.stringify(tc.input) : '';
+      const outputStr = typeof tr.output === 'string' ? tr.output : JSON.stringify(tr.output);
+      stepLines.push(`Tool ${tr.toolName}(${inputSummary}):\n${outputStr.slice(0, 8_000)}`);
+    }
+
+    if (stepLines.length > 0) {
+      const block = `--- Step ${i + 1} ---\n${stepLines.join('\n\n')}`;
+      if (block.length > charBudget && parts.length > 0) {
+        parts.push('[earlier/additional tool output truncated due to synthesis budget]');
+        break;
+      }
+      parts.push(block);
+      charBudget -= block.length;
+    }
+  }
+
+  return parts.join('\n\n');
+}
+
 /**
  * Create Detektive's built-in BYO-key LLM harness (`detektive`), backed by the Vercel AI SDK.
+ *
+ * When `agentic: true`, equips the model with sandboxed read-only workspace tools
+ * (`read_file`, `list_files`, `grep_search`, `git_show`) and executes a bounded multi-step
+ * tool loop via Vercel AI SDK.
  */
 export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness {
   const model = resolveModel(config);
+  const agentic = config.agentic === true;
   const configSnapshot: Readonly<Record<string, unknown>> = {
     harness: 'detektive',
     provider: config.provider,
     model: config.model,
+    ...(agentic ? { agentic: true } : {}),
+    ...(config.maxTurns !== undefined ? { maxTurns: config.maxTurns } : {}),
+    ...(config.permissionMode !== undefined ? { permissionMode: config.permissionMode } : {}),
     ...(config.cwd !== undefined ? { cwd: config.cwd } : {}),
   };
 
@@ -90,18 +183,39 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
       provider: config.provider,
       model: config.model,
       capabilities: {
-        agentic: false,
+        agentic,
         structuredOutput: true,
         events: true,
       },
     },
     config: configSnapshot,
-    async text({ system, prompt, signal, onEvent }: CompleteOptions) {
+    async text(opts: CompleteOptions) {
+      const { system, prompt, signal, onEvent } = opts;
+      const toolConfig = resolveActiveTools(config, opts);
+
+      if (!toolConfig) {
+        const result = await generateText({
+          model,
+          ...instructions(system),
+          ...abortOption(signal),
+          prompt,
+        });
+        if (onEvent && result.text.length > 0) {
+          onEvent({ type: 'text-delta', text: result.text });
+        }
+        emitUsage(onEvent, result.usage);
+        return result.text;
+      }
+
+      const { tools, maxTurns } = toolConfig;
       const result = await generateText({
         model,
         ...instructions(system),
         ...abortOption(signal),
         prompt,
+        tools,
+        stopWhen: stepCountIs(maxTurns),
+        prepareStep: ({ stepNumber }) => (stepNumber >= maxTurns - 1 ? { activeTools: [] } : {}),
       });
       if (onEvent && result.text.length > 0) {
         onEvent({ type: 'text-delta', text: result.text });
@@ -109,16 +223,94 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
       emitUsage(onEvent, result.usage);
       return result.text;
     },
-    async object<T>({ system, prompt, schema, signal, onEvent }: StructuredOptions<T>) {
-      const result = await generateText({
-        model,
-        ...instructions(system),
-        ...abortOption(signal),
-        prompt,
-        output: Output.object({ schema }),
-      });
-      emitUsage(onEvent, result.usage);
-      return result.output;
+    async object<T>(opts: StructuredOptions<T>) {
+      const { system, prompt, schema, signal, onEvent } = opts;
+      const toolConfig = resolveActiveTools(config, opts);
+
+      if (!toolConfig) {
+        const result = await generateText({
+          model,
+          ...instructions(system),
+          ...abortOption(signal),
+          prompt,
+          output: Output.object({ schema }),
+        });
+        emitUsage(onEvent, result.usage);
+        return result.output;
+      }
+
+      const { tools, maxTurns } = toolConfig;
+      const runToolLoopThenParse = async (): Promise<T> => {
+        const jsonSchema = zodToJsonSchema(schema);
+        const raw = await generateText({
+          model,
+          ...instructions(system),
+          ...abortOption(signal),
+          prompt: buildStructuredPrompt(prompt, jsonSchema),
+          tools,
+          stopWhen: stepCountIs(maxTurns),
+        });
+        emitUsage(onEvent, raw.usage);
+
+        if (raw.text.trim().length > 0) {
+          try {
+            return parseStructuredOutput(raw.text, schema, 'detektive');
+          } catch {
+            // Fall through to structured synthesis below
+          }
+        }
+
+        // Either the model hit `maxTurns` mid-investigation (empty final `raw.text`) or
+        // concluded in prose. Preserve the full original prompt plus every tool result and
+        // note collected across steps, then emit the final structured object in a clean
+        // tool-free synthesis call.
+        const transcript = summarizeStepsForSynthesis(raw.steps);
+        const synthesisPrompt = [
+          prompt,
+          transcript.length > 0
+            ? `<agent_investigation_transcript>\n${transcript}\n</agent_investigation_transcript>`
+            : '',
+          'Tool exploration is complete. Based on the diff and every file/search result gathered in <agent_investigation_transcript> above, emit the final structured JSON response now.',
+        ]
+          .filter((s) => s.length > 0)
+          .join('\n\n');
+
+        const formatted = await generateText({
+          model,
+          ...instructions(system),
+          ...abortOption(signal),
+          prompt: synthesisPrompt,
+          output: Output.object({ schema }),
+        });
+        emitUsage(onEvent, formatted.usage);
+        return formatted.output;
+      };
+
+      // Google Gemini does not support combining function calling (`tools`) with
+      // `responseMimeType: "application/json"` (`Output.object`) on the same call.
+      if (config.provider === 'google') {
+        return runToolLoopThenParse();
+      }
+
+      try {
+        const result = await generateText({
+          model,
+          ...instructions(system),
+          ...abortOption(signal),
+          prompt,
+          tools,
+          stopWhen: stepCountIs(maxTurns),
+          prepareStep: ({ stepNumber }) => (stepNumber >= maxTurns - 1 ? { activeTools: [] } : {}),
+          output: Output.object({ schema }),
+        });
+        emitUsage(onEvent, result.usage);
+        return result.output;
+      } catch (error) {
+        if (!NoOutputGeneratedError.isInstance(error)) {
+          throw error;
+        }
+        return runToolLoopThenParse();
+      }
     },
   };
 }

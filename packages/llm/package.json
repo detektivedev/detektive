@@ -80,15 +80,15 @@
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.125",
-    "@ai-sdk/google": "^4.0.146",
-    "@ai-sdk/openai": "^4.0.141",
+    "@ai-sdk/anthropic": "^4.0.128",
+    "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/openai": "^4.0.144",
     "@detektive/schema": "workspace:*",
-    "ai": "^7.1.15",
+    "ai": "^7.1.20",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.356",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
     "@opencode/client": "^2.6.7",
     "@opencode/sdk": "^2.6.7"
   },
@@ -104,7 +104,7 @@
     }
   },
   "devDependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.356",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
     "@opencode/client": "^2.6.7",
     "@opencode/sdk": "^2.6.7",
     "@types/node": "^26.6.12",

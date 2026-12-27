@@ -1,0 +1,54 @@
+<div class="space-y-6">
+  <header>
+    <h1 class="text-3xl sm:text-4xl">Settings</h1>
+    <p class="mt-2 max-w-prose text-base-content/75">
+      Backend API connection, default review policy, and repository guidelines.
+    </p>
+  </header>
+
+  <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <section class="d-card d-card-border border-base-300 bg-base-100">
+      <div class="d-card-body gap-4 p-6">
+        <h2 class="text-xl">Backend connection</h2>
+        <dl class="space-y-3 text-sm">
+          <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
+            <dt class="text-base-content/65">Status</dt>
+            <dd class="font-mono">Not connected</dd>
+          </div>
+          <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
+            <dt class="text-base-content/65">Server package</dt>
+            <dd class="font-mono">&#64;detektive/server</dd>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <dt class="text-base-content/65">OpenAPI contract</dt>
+            <dd class="font-mono">3.2.0</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="d-card d-card-border border-base-300 bg-base-100">
+      <div class="d-card-body gap-4 p-6">
+        <h2 class="text-xl">Default review policy</h2>
+        <dl class="space-y-3 text-sm">
+          <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
+            <dt class="text-base-content/65">Strictness mode</dt>
+            <dd class="font-mono">strict</dd>
+          </div>
+          <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
+            <dt class="text-base-content/65">Comment budget</dt>
+            <dd class="font-mono">10 per PR</dd>
+          </div>
+          <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
+            <dt class="text-base-content/65">Confidence floor</dt>
+            <dd class="font-mono">0.70</dd>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <dt class="text-base-content/65">Guidelines source</dt>
+            <dd class="font-mono">DETEKTIVE.md (baseSha)</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  </div>
+</div>

@@ -1,0 +1,28 @@
+<div class="space-y-6">
+  <header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-3xl sm:text-4xl">Suppressions</h1>
+      <p class="mt-2 max-w-prose text-base-content/75">
+        Disputed findings remembered by line-independent SHA-256 fingerprint so Detektive never
+        re-raises dismissed noise.
+      </p>
+    </div>
+    <span class="d-badge d-badge-outline border-base-300 font-mono text-xs">
+      QUERY /v1/suppressions
+    </span>
+  </header>
+
+  <section class="d-card d-card-border border-base-300 bg-base-100">
+    <div class="d-card-body items-center py-14 text-center">
+      <p class="font-display text-xl font-bold">No learned suppressions stored</p>
+      <p class="mt-1 max-w-md text-sm text-base-content/70">
+        When backend suppression sync is enabled, dismissed findings and their reasons will appear
+        here. Offline inline suppressions already work today:
+      </p>
+      <pre
+        class="mt-4 max-w-full overflow-x-auto rounded-box bg-neutral px-4 py-3 text-left font-mono text-xs text-neutral-content dark:bg-base-300 dark:text-base-content"
+        tabindex="0"
+      ><code>// detektive-disable-next-line security/sql-injection: table name comes from static allowlist</code></pre>
+    </div>
+  </section>
+</div>

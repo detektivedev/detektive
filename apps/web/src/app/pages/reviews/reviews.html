@@ -1,0 +1,46 @@
+<div class="space-y-6">
+  <header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-3xl sm:text-4xl">Reviews</h1>
+      <p class="mt-2 max-w-prose text-base-content/75">
+        Pull request reviews, severity breakdown, confidence scores, and fix verification results.
+      </p>
+    </div>
+    <span class="d-badge d-badge-outline border-base-300 font-mono text-xs">POST /v1/reviews</span>
+  </header>
+
+  <section
+    class="flex flex-wrap items-center gap-3 rounded-box border border-base-300 bg-base-100 p-4"
+    aria-label="Review filters"
+  >
+    <input
+      type="search"
+      class="d-input d-input-sm max-w-xs flex-1"
+      placeholder="Filter by repo or PR..."
+      aria-label="Filter reviews by repository or pull request"
+      disabled
+    />
+    <select class="d-select d-select-sm w-40" aria-label="Filter by severity" disabled>
+      <option>All severities</option>
+      <option>Security</option>
+      <option>Bug</option>
+      <option>Maintainability</option>
+      <option>Nit</option>
+    </select>
+    <select class="d-select d-select-sm w-36" aria-label="Filter by review mode" disabled>
+      <option>All modes</option>
+      <option>Strict</option>
+      <option>Lenient</option>
+    </select>
+  </section>
+
+  <section class="d-card d-card-border border-base-300 bg-base-100">
+    <div class="d-card-body items-center py-14 text-center">
+      <p class="font-display text-xl font-bold">No pull request reviews yet</p>
+      <p class="mt-1 max-w-md text-sm text-base-content/70">
+        Connect the Detektive CLI or CI workflow to <code class="font-mono">@detektive/server</code>
+        to inspect findings, diffs, and verification logs here.
+      </p>
+    </div>
+  </section>
+</div>

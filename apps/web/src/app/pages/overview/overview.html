@@ -1,0 +1,70 @@
+<div class="space-y-8">
+  <header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-3xl sm:text-4xl">Overview</h1>
+      <p class="mt-2 max-w-prose text-base-content/75">
+        High-signal review metrics, verified fixes, and learned suppressions across your
+        repositories.
+      </p>
+    </div>
+    <a routerLink="/reviews" class="d-btn d-btn-neutral d-btn-sm">View reviews</a>
+  </header>
+
+  <section
+    aria-label="Summary metrics"
+    class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+  >
+    @for (metric of metrics; track metric.label) {
+      <div class="d-card d-card-border border-base-300 bg-base-100">
+        <div class="d-card-body gap-1 p-5">
+          <p class="text-sm text-base-content/65">{{ metric.label }}</p>
+          <p class="font-display text-3xl font-bold">{{ metric.value }}</p>
+          <p class="text-xs text-base-content/60">{{ metric.detail }}</p>
+        </div>
+      </div>
+    }
+  </section>
+
+  <section class="d-card d-card-border border-base-300 bg-base-100" aria-labelledby="no-reviews">
+    <div class="d-card-body gap-6 p-6 sm:p-8 md:flex-row md:items-center">
+      <picture class="shrink-0">
+        <source srcset="brand/mark-quiet-on-dark.svg" media="(prefers-color-scheme: dark)" />
+        <!-- NgOptimizedImage does not support <picture> sources. -->
+        <!-- eslint-disable-next-line @angular-eslint/template/prefer-ngsrc -->
+        <img src="brand/mark-quiet.svg" alt="" width="96" height="96" />
+      </picture>
+      <div class="space-y-2">
+        <h2 id="no-reviews" class="text-2xl sm:text-3xl">No reviews ingested yet</h2>
+        <p class="max-w-prose text-base-content/75">
+          This dashboard will populate automatically once your CLI or GitHub Action posts review
+          results to <code class="font-mono text-sm">POST /v1/reviews</code>. Until then, run
+          reviews locally in your terminal.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="space-y-4" aria-labelledby="quickstart-heading">
+    <h2 id="quickstart-heading" class="text-2xl">Run your first review</h2>
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div class="d-card d-card-border border-base-300 bg-base-100">
+        <div class="d-card-body gap-3 p-5">
+          <p class="text-sm font-medium">1. Export a provider key</p>
+          <pre
+            class="overflow-x-auto rounded-box bg-neutral p-4 font-mono text-xs text-neutral-content dark:bg-base-300 dark:text-base-content"
+            tabindex="0"
+          ><code>export ANTHROPIC_API_KEY="sk-ant-..."</code></pre>
+        </div>
+      </div>
+      <div class="d-card d-card-border border-base-300 bg-base-100">
+        <div class="d-card-body gap-3 p-5">
+          <p class="text-sm font-medium">2. Review your current branch</p>
+          <pre
+            class="overflow-x-auto rounded-box bg-neutral p-4 font-mono text-xs text-neutral-content dark:bg-base-300 dark:text-base-content"
+            tabindex="0"
+          ><code>npx &#64;detektive/cli review --base origin/main --head HEAD</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>

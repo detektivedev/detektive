@@ -1,0 +1,164 @@
+<a
+  href="#main-content"
+  class="d-btn d-btn-neutral sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
+>
+  Skip to content
+</a>
+
+<div class="d-drawer lg:d-drawer-open min-h-dvh">
+  <input
+    id="dashboard-drawer"
+    type="checkbox"
+    class="d-drawer-toggle"
+    aria-hidden="true"
+    tabindex="-1"
+    [checked]="drawerOpen()"
+    (change)="toggleDrawer()"
+  />
+
+  <div class="d-drawer-content flex min-h-dvh flex-col bg-base-200">
+    <header
+      class="d-navbar sticky top-0 z-20 min-h-15 border-b border-base-300 bg-base-100/95 px-4 backdrop-blur sm:px-6"
+    >
+      <div class="d-navbar-start gap-2">
+        <button
+          type="button"
+          class="d-btn d-btn-ghost d-btn-square lg:hidden"
+          aria-controls="dashboard-sidebar"
+          aria-label="Toggle navigation menu"
+          [attr.aria-expanded]="drawerOpen()"
+          (click)="toggleDrawer()"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="size-5"
+            aria-hidden="true"
+          >
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+
+        <span class="font-display text-lg font-bold tracking-tight">
+          {{ activeSectionLabel() }}
+        </span>
+      </div>
+
+      <div class="d-navbar-end gap-2">
+        <span
+          class="d-badge d-badge-outline border-base-300 text-base-content/70 hidden gap-1.5 font-mono text-xs sm:inline-flex"
+        >
+          <span class="size-1.5 rounded-full bg-base-content/40" aria-hidden="true"></span>
+          CLI only
+        </span>
+        <a
+          class="d-btn d-btn-ghost d-btn-sm"
+          href="https://docs.detektive.dev"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          Docs
+        </a>
+        <a
+          class="d-btn d-btn-ghost d-btn-sm"
+          href="https://github.com/detektivedev/detektive"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          GitHub
+        </a>
+      </div>
+    </header>
+
+    <main id="main-content" class="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+      <router-outlet />
+    </main>
+  </div>
+
+  <div class="d-drawer-side z-30">
+    <button
+      type="button"
+      class="d-drawer-overlay"
+      aria-label="Close navigation menu"
+      (click)="closeDrawer()"
+    ></button>
+
+    <aside
+      id="dashboard-sidebar"
+      class="flex min-h-full w-64 flex-col border-r border-base-300 bg-base-100"
+      aria-label="Sidebar"
+    >
+      <div class="flex h-15 items-center border-b border-base-300 px-5">
+        <a
+          routerLink="/"
+          class="inline-flex items-center rounded-field focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-base-content"
+          (click)="closeDrawer()"
+        >
+          <picture>
+            <source srcset="brand/logo-on-dark.svg" media="(prefers-color-scheme: dark)" />
+            <!-- NgOptimizedImage does not support <picture> sources. -->
+            <!-- eslint-disable-next-line @angular-eslint/template/prefer-ngsrc -->
+            <img src="brand/logo.svg" alt="Detektive home" width="154" height="27" />
+          </picture>
+        </a>
+      </div>
+
+      <div class="border-b border-base-300 px-4 py-3">
+        <div
+          class="flex items-center justify-between rounded-field border border-base-300 bg-base-200/70 px-3 py-2 text-sm"
+        >
+          <div class="min-w-0">
+            <p class="text-base-content/60 text-xs">Scope</p>
+            <p class="truncate font-medium">All repositories</p>
+          </div>
+          <span class="d-badge d-badge-ghost d-badge-xs font-mono">0</span>
+        </div>
+      </div>
+
+      <nav class="flex-1 px-3 py-4" aria-label="Main">
+        <ul class="d-menu w-full gap-1 p-0">
+          @for (item of navItems; track item.path) {
+            <li>
+              <a
+                class="gap-3 rounded-field px-3 py-2.5 text-sm font-medium text-base-content/80 hover:bg-base-200 hover:text-base-content"
+                routerLinkActive="bg-base-200 text-base-content font-semibold"
+                [routerLink]="item.path"
+                [routerLinkActiveOptions]="{ exact: item.exact ?? false }"
+                (click)="closeDrawer()"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  class="size-4.5 shrink-0"
+                  aria-hidden="true"
+                >
+                  @for (d of item.iconPaths; track d) {
+                    <path [attr.d]="d" />
+                  }
+                </svg>
+                <span>{{ item.label }}</span>
+              </a>
+            </li>
+          }
+        </ul>
+      </nav>
+
+      <div class="border-t border-base-300 p-4 text-xs text-base-content/65">
+        <div class="flex items-center justify-between">
+          <span class="font-mono">v0.1.0</span>
+          <span>Quiet until it counts.</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>

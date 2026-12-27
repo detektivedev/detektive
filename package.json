@@ -11,7 +11,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev --filter=!@detektive/cli",
-    "lint": "turbo run build && eslint . && pnpm lint:api",
+    "lint": "turbo run build && node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js . && pnpm lint:api",
     "lint:api": "pnpm --filter @detektive/server openapi:export && redocly lint apps/server/dist/openapi.json && spectral lint apps/server/dist/openapi.json --fail-severity=warn",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

@@ -20,7 +20,7 @@ export const openApiConfig = {
       'Backend API for Detektive — the open, high-signal AI code reviewer. Ingests pull request review results and serves learned suppression lookups.',
     contact: {
       name: 'Detektive',
-      url: 'https://github.com/detektive/detektive',
+      url: 'https://github.com/detektivedev/detektive',
     },
     license: {
       name: 'Apache-2.0',

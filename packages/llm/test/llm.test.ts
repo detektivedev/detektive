@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { describe, it } from 'node:test';
 import type { Options as ClaudeAgentOptions, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionCreateInput, SessionMessageInfo } from '@opencode/client';
@@ -284,6 +285,241 @@ void describe('@detektive/llm custom harness helpers and registry', () => {
     } finally {
       if (prevKey !== undefined) {
         process.env['OPENAI_API_KEY'] = prevKey;
+      }
+    }
+  });
+
+  void it('detektive harness supports provider="custom" with baseUrl (and optional API key) over OpenAI-compatible /chat/completions', async () => {
+    const prevBase = process.env['DETEKTIVE_BASE_URL'];
+    const prevDetKey = process.env['DETEKTIVE_API_KEY'];
+    const prevOaiKey = process.env['OPENAI_API_KEY'];
+    delete process.env['DETEKTIVE_BASE_URL'];
+    delete process.env['DETEKTIVE_API_KEY'];
+    delete process.env['OPENAI_API_KEY'];
+
+    try {
+      assert.throws(
+        () => createDetektiveHarness({ provider: 'custom', model: 'qwen2.5-coder' }),
+        /Provider "custom" requires a base URL/,
+      );
+      assert.throws(
+        () =>
+          createDetektiveHarness({
+            provider: 'custom',
+            model: 'qwen2.5-coder',
+            baseUrl: 'ftp://invalid.local/v1',
+          }),
+        /Invalid baseUrl/,
+      );
+      assert.throws(
+        () =>
+          createDetektiveHarness({
+            provider: 'custom',
+            model: '   ',
+            baseUrl: 'http://127.0.0.1:11434/v1',
+          }),
+        /requires a non-empty model id/,
+      );
+
+      // Stand up a minimal OpenAI-compatible /chat/completions server on loopback
+      const receivedRequests: {
+        url: string | undefined;
+        auth: string | undefined;
+        model: string;
+      }[] = [];
+      const server = http.createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            model: string;
+            response_format?: unknown;
+          };
+          receivedRequests.push({
+            url: req.url,
+            auth: req.headers.authorization,
+            model: body.model,
+          });
+          const content =
+            body.response_format !== undefined
+              ? JSON.stringify({ rule: 'correctness/null', severity: 'high', count: 2 })
+              : 'custom-endpoint-ok';
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: 'chatcmpl-test',
+              object: 'chat.completion',
+              created: 0,
+              model: body.model,
+              choices: [
+                {
+                  index: 0,
+                  message: { role: 'assistant', content },
+                  finish_reason: 'stop',
+                },
+              ],
+              usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+            }),
+          );
+        });
+      });
+
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const addr = server.address();
+      assert.ok(addr && typeof addr === 'object');
+      const baseUrl = `http://127.0.0.1:${addr.port}/v1`;
+
+      try {
+        const harness = createDetektiveHarness({
+          provider: 'custom',
+          model: 'qwen2.5-coder:32b',
+          baseUrl,
+          apiKey: 'local-secret',
+        });
+        assert.equal(harness.info.provider, 'custom');
+        assert.equal(harness.info.model, 'qwen2.5-coder:32b');
+        assert.equal(harness.config['baseUrl'], baseUrl);
+
+        const textOut = await harness.text({ prompt: 'Say hello' });
+        assert.equal(textOut, 'custom-endpoint-ok');
+
+        const objOut = await harness.object({
+          prompt: 'Return summary',
+          schema: FindingSummary,
+        });
+        assert.deepEqual(objOut, { rule: 'correctness/null', severity: 'high', count: 2 });
+
+        assert.equal(receivedRequests.length, 2);
+        const firstReq = receivedRequests[0];
+        assert.ok(firstReq);
+        assert.equal(firstReq.url, '/v1/chat/completions');
+        assert.equal(firstReq.auth, 'Bearer local-secret');
+        assert.equal(firstReq.model, 'qwen2.5-coder:32b');
+
+        // Also verifies optional API key (no env vars set) succeeds for local endpoints
+        const keyless = createDetektiveHarness({
+          provider: 'custom',
+          model: 'qwen2.5-coder:32b',
+          baseUrl,
+        });
+        assert.equal(await keyless.text({ prompt: 'Ping' }), 'custom-endpoint-ok');
+      } finally {
+        await new Promise<void>((resolve) => {
+          server.close(() => {
+            resolve();
+          });
+        });
+      }
+    } finally {
+      if (prevBase !== undefined) process.env['DETEKTIVE_BASE_URL'] = prevBase;
+      if (prevDetKey !== undefined) process.env['DETEKTIVE_API_KEY'] = prevDetKey;
+      if (prevOaiKey !== undefined) process.env['OPENAI_API_KEY'] = prevOaiKey;
+    }
+  });
+
+  void it('detektive harness supports provider="openrouter" with OPENROUTER_API_KEY, attribution headers, and structured-output fallback', async () => {
+    const prevKey = process.env['OPENROUTER_API_KEY'];
+    delete process.env['OPENROUTER_API_KEY'];
+
+    try {
+      assert.throws(
+        () =>
+          createDetektiveHarness({
+            provider: 'openrouter',
+            model: 'anthropic/claude-sonnet-4.5',
+          }),
+        /No API key for provider "openrouter".*OPENROUTER_API_KEY/,
+      );
+
+      process.env['OPENROUTER_API_KEY'] = 'sk-or-test';
+      assert.throws(
+        () => createDetektiveHarness({ provider: 'openrouter', model: '  ' }),
+        /Provider "openrouter" requires a non-empty model id/,
+      );
+
+      const defaultHarness = createDetektiveHarness({
+        provider: 'openrouter',
+        model: 'anthropic/claude-sonnet-4.5',
+      });
+      assert.equal(defaultHarness.info.provider, 'openrouter');
+      assert.equal(defaultHarness.config['baseUrl'], 'https://openrouter.ai/api/v1');
+
+      const receivedHeaders: Record<string, string | string[] | undefined>[] = [];
+      let callCount = 0;
+      const server = http.createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          callCount += 1;
+          receivedHeaders.push(req.headers);
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            model: string;
+            response_format?: unknown;
+          };
+          // Simulate an OpenRouter upstream model rejecting response_format so fallback is exercised
+          if (body.response_format !== undefined) {
+            res.writeHead(400, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ error: { message: 'response_format not supported' } }));
+            return;
+          }
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: 'chatcmpl-or-test',
+              object: 'chat.completion',
+              created: 0,
+              model: body.model,
+              choices: [
+                {
+                  index: 0,
+                  message: {
+                    role: 'assistant',
+                    content:
+                      callCount === 1
+                        ? 'openrouter-ok'
+                        : '```json\n{"rule":"security/auth","severity":"high","count":1}\n```',
+                  },
+                  finish_reason: 'stop',
+                },
+              ],
+              usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
+            }),
+          );
+        });
+      });
+
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const addr = server.address();
+      assert.ok(addr && typeof addr === 'object');
+      const baseUrl = `http://127.0.0.1:${addr.port}/api/v1`;
+
+      try {
+        const harness = createDetektiveHarness({
+          provider: 'openrouter',
+          model: 'deepseek/deepseek-r1',
+          baseUrl,
+        });
+        assert.equal(await harness.text({ prompt: 'Hello' }), 'openrouter-ok');
+        const firstHeaders = receivedHeaders[0];
+        assert.ok(firstHeaders);
+        assert.equal(firstHeaders['authorization'], 'Bearer sk-or-test');
+        assert.equal(firstHeaders['http-referer'], 'https://detektive.dev');
+        assert.equal(firstHeaders['x-title'], 'Detektive');
+
+        const parsed = await harness.object({ prompt: 'Summarize', schema: FindingSummary });
+        assert.deepEqual(parsed, { rule: 'security/auth', severity: 'high', count: 1 });
+      } finally {
+        await new Promise<void>((resolve) => {
+          server.close(() => {
+            resolve();
+          });
+        });
+      }
+    } finally {
+      if (prevKey !== undefined) {
+        process.env['OPENROUTER_API_KEY'] = prevKey;
+      } else {
+        delete process.env['OPENROUTER_API_KEY'];
       }
     }
   });

@@ -1,8 +1,50 @@
 {
   "name": "@detektive/llm",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Detektive's extensible LLM harness (built-in Detektive BYO-key harness + Claude Code, OpenCode, and custom harness adapters).",
   "license": "Apache-2.0",
+  "homepage": "https://docs.detektive.dev/guides/harnesses/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/detektivedev/detektive.git",
+    "directory": "packages/llm"
+  },
+  "bugs": {
+    "url": "https://github.com/detektivedev/detektive/issues"
+  },
+  "keywords": [
+    "detektive",
+    "llm",
+    "ai-sdk",
+    "code-review",
+    "claude-code",
+    "opencode",
+    "harness"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./harness/detektive": {
+        "types": "./dist/harness/detektive.d.ts",
+        "import": "./dist/harness/detektive.js"
+      },
+      "./harness/claudecode": {
+        "types": "./dist/harness/claudecode.d.ts",
+        "import": "./dist/harness/claudecode.js"
+      },
+      "./harness/opencode": {
+        "types": "./dist/harness/opencode.d.ts",
+        "import": "./dist/harness/opencode.js"
+      }
+    }
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -4,16 +4,19 @@
  * Reads run artifacts directly from disk on every request and auto-refreshes.
  *
  * Usage:
- *   node scripts/reviewbench-ui.mjs [--dir /tmp/opencode/reviewbench-runs/<run>] [--port 4173]
+ *   node prototypes/reviewbench/reviewbench-ui.mjs [--dir <run-dir>] [--port 4173]
  */
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const RUNS_ROOT = '/tmp/opencode/reviewbench-runs';
+const BENCH_TEMP_ROOT =
+  process.env['DETEKTIVE_BENCH_TMP'] ?? path.join(os.tmpdir(), 'detektive-reviewbench');
+const RUNS_ROOT = path.join(BENCH_TEMP_ROOT, 'runs');
 const STRATEGIES = [
   'diff-single-pass',
   'context-packed',

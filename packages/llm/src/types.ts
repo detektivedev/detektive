@@ -2,7 +2,7 @@ import type { LanguageModel, ToolSet } from 'ai';
 import type { z } from 'zod';
 
 /** Built-in LLM providers supported by Detektive's default harness (`detektive`). */
-export type ProviderName = 'anthropic' | 'openai' | 'google';
+export type ProviderName = 'anthropic' | 'openai' | 'google' | 'openrouter' | 'custom';
 
 /**
  * High-level tool permission policy understood across agentic harnesses:
@@ -83,10 +83,23 @@ export interface DetektiveHarnessConfig {
   harness?: 'detektive';
   /** Which provider to route to (ignored when `languageModel` is supplied directly). */
   provider: ProviderName;
-  /** Provider-specific model id, e.g. `"claude-opus-4-8"` or `"gpt-5"`. */
+  /** Provider-specific model id, e.g. `"claude-opus-5-6"`, `"gpt-5"`, or a custom model id. */
   model: string;
-  /** API key. Falls back to the provider's conventional env var when omitted. */
+  /**
+   * API key. Falls back to the provider's conventional env var when omitted
+   * (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
+   * `OPENROUTER_API_KEY`, or `DETEKTIVE_API_KEY` / `OPENAI_API_KEY` for `'custom'`).
+   * Optional for `'custom'` endpoints that do not require authentication (such as
+   * local Ollama or vLLM).
+   */
   apiKey?: string;
+  /**
+   * Base URL for API calls. Required for `provider: 'custom'` (falls back to
+   * `DETEKTIVE_BASE_URL`), targeting an OpenAI-compatible `/chat/completions` endpoint.
+   * Defaults to `https://openrouter.ai/api/v1` for `'openrouter'`, and is optional for
+   * `'anthropic'`, `'openai'`, and `'google'` to route through a proxy/gateway.
+   */
+  baseUrl?: string;
   /** Optional default working directory. */
   cwd?: string;
   /**

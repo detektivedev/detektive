@@ -158,7 +158,7 @@ void describe('core runReviewEngine (Dual-Seat + Second-Look + 3-State Verifier)
         base: fixture.baseSha,
         head: fixture.headSha,
         harness,
-        mode: 'thorough',
+        mode: 'lenient',
         repo: 'acme/auth',
         pr: 42,
       });
@@ -196,7 +196,7 @@ void describe('core runReviewEngine (Dual-Seat + Second-Look + 3-State Verifier)
     }
   });
 
-  void it('keeps uncertain findings in thorough mode but drops them in human mode', async () => {
+  void it('keeps uncertain findings in lenient mode but drops them in strict mode', async () => {
     const fixture = await createFixtureRepo();
     try {
       const sampleCandidate: CandidateFinding = {
@@ -209,23 +209,23 @@ void describe('core runReviewEngine (Dual-Seat + Second-Look + 3-State Verifier)
         confidence: 0.65,
       };
 
-      const thoroughOut = await runReviewEngine({
+      const lenientOut = await runReviewEngine({
         cwd: fixture.dir,
         base: fixture.baseSha,
         head: fixture.headSha,
         harness: createMockHarness(sampleCandidate, { verdict: 'uncertain' }).harness,
-        mode: 'thorough',
+        mode: 'lenient',
       });
-      assert.equal(thoroughOut.result.findings.length, 1);
+      assert.equal(lenientOut.result.findings.length, 1);
 
-      const humanOut = await runReviewEngine({
+      const strictOut = await runReviewEngine({
         cwd: fixture.dir,
         base: fixture.baseSha,
         head: fixture.headSha,
         harness: createMockHarness(sampleCandidate, { verdict: 'uncertain' }).harness,
-        mode: 'human',
+        mode: 'strict',
       });
-      assert.equal(humanOut.result.findings.length, 0);
+      assert.equal(strictOut.result.findings.length, 0);
     } finally {
       await rm(fixture.dir, { recursive: true, force: true });
     }
@@ -250,7 +250,7 @@ void describe('core runReviewEngine (Dual-Seat + Second-Look + 3-State Verifier)
         base: fixture.baseSha,
         head: fixture.headSha,
         harness,
-        mode: 'thorough',
+        mode: 'lenient',
       });
       // Seat A + Seat B + Second-Look + Verifier + Recheck = 5 LLM calls
       assert.equal(calls.length, 5);

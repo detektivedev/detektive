@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability
+    url: https://github.com/detektivedev/detektive/security/advisories/new
+    about: Report a security issue privately via GitHub Security Advisories.
+  - name: Documentation
+    url: https://docs.detektive.dev
+    about: Read the CLI reference, harness guide, and Review Engine architecture.

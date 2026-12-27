@@ -8,6 +8,7 @@ import starlightThemeRapide from 'starlight-theme-rapide';
 
 // https://astro.build/config
 export default defineConfig({
+  site: 'https://docs.detektive.dev',
   vite: { plugins: [tailwindcss()] },
   integrations: [
     mermaid({

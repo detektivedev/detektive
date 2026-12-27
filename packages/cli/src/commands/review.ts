@@ -118,15 +118,19 @@ export function registerReviewCommand(program: Command): void {
     .description('Review the diff between two refs and emit findings.')
     .option('--base <ref>', 'base ref to diff against', 'origin/main')
     .option('--head <ref>', 'head ref to review', 'HEAD')
-    .option('--mode <mode>', `output strictness mode (${REVIEW_MODES.join('|')})`, 'human')
+    .option('--mode <mode>', `output strictness mode (${REVIEW_MODES.join('|')})`, 'strict')
     .option('--harness <name>', `LLM harness (${listHarnesses().join('|')})`, 'detektive')
     .option(
       '--provider <name>',
-      'LLM provider (anthropic|openai|google for detektive, or opencode provider)',
+      'LLM provider (anthropic|openai|google|openrouter|custom for detektive, or opencode provider)',
     )
     .option(
       '--model <id>',
-      `model id (defaults to ${DEFAULT_DETEKTIVE_MODEL} for detektive; harness default otherwise)`,
+      `model id (defaults to ${DEFAULT_DETEKTIVE_MODEL} for detektive; required for openrouter/custom; harness default otherwise)`,
+    )
+    .option(
+      '--base-url <url>',
+      'API base URL (required for --provider custom, or override built-in provider endpoint)',
     )
     .option(
       '--permission-mode <mode>',
@@ -138,9 +142,9 @@ export function registerReviewCommand(program: Command): void {
     .option('--opencode-mode <mode>', `OpenCode backend mode (${OPENCODE_MODES.join('|')})`, 'auto')
     .option(
       '--budget <n>',
-      'max comments to post this run (defaults by mode: human=10, thorough=40)',
+      'max comments to post this run (defaults by mode: strict=10, lenient=40)',
     )
-    .option('--confidence <n>', 'confidence floor 0..1 (defaults by mode: human=0.7, thorough=0.5)')
+    .option('--confidence <n>', 'confidence floor 0..1 (defaults by mode: strict=0.7, lenient=0.5)')
     .option('--repo <owner/name>', 'repository slug')
     .option('--pr <number>', 'pull request number')
     .option('--cwd <path>', 'repository directory to review (defaults to current directory)')

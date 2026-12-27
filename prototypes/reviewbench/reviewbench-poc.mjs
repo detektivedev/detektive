@@ -2,7 +2,7 @@
 /**
  * ReviewBench multi-strategy POC runner & scorer for Detektive.
  *
- * Clones ReviewBench (into /tmp/opencode/reviewbench by default), checks out
+ * Clones ReviewBench (into `$TMPDIR/detektive-reviewbench/reviewbench` by default), checks out
  * 2 real-world PRs from ReviewBench's frozen mirrors, runs each review strategy
  * via `@detektive/engine`, writes ReviewBench-normalized findings JSON, scores
  * each strategy with ReviewBench's official `npm run judge`, and prints a
@@ -10,18 +10,19 @@
  *
  * Usage:
  *   export ANTHROPIC_API_KEY=... # or OPENAI_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY
- *   node scripts/reviewbench-poc.mjs --provider google --model gemini-4-neon
+ *   node prototypes/reviewbench/reviewbench-poc.mjs --provider google --model gemini-4-neon
  *
  * Resume an interrupted run without re-running completed PRs/strategies:
- *   node scripts/reviewbench-poc.mjs --provider google --model gemini-4-neon \
- *     --out-dir /tmp/opencode/reviewbench-runs/<run-id>
+ *   node prototypes/reviewbench/reviewbench-poc.mjs --provider google --model gemini-4-neon \
+ *     --out-dir <existing-run-dir>
  *
  * Dry-run (verifies ReviewBench fetch + Stage 1 git/diff prep with 0 LLM calls):
- *   node scripts/reviewbench-poc.mjs --dry-run
+ *   node prototypes/reviewbench/reviewbench-poc.mjs --dry-run
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -60,6 +61,9 @@ const JUDGE_API_KEY_ENV = {
   openrouter: 'OPENROUTER_API_KEY',
 };
 
+const BENCH_TEMP_ROOT =
+  process.env['DETEKTIVE_BENCH_TMP'] ?? path.join(os.tmpdir(), 'detektive-reviewbench');
+
 function parseArgs(argv) {
   const args = {
     prs: DEFAULT_PR_INDICES,
@@ -69,9 +73,9 @@ function parseArgs(argv) {
     model: undefined,
     judgeProvider: undefined,
     judgeModel: undefined,
-    reviewbenchDir: '/tmp/opencode/reviewbench',
-    repoCacheDir: '/tmp/opencode/reviewbench-repos',
-    outDir: `/tmp/opencode/reviewbench-runs/${new Date().toISOString().replace(/[:.]/g, '-')}`,
+    reviewbenchDir: path.join(BENCH_TEMP_ROOT, 'reviewbench'),
+    repoCacheDir: path.join(BENCH_TEMP_ROOT, 'reviewbench-repos'),
+    outDir: path.join(BENCH_TEMP_ROOT, 'runs', new Date().toISOString().replace(/[:.]/g, '-')),
     budget: 12,
     confidence: 0.7,
     maxTurns: 10,
@@ -187,7 +191,7 @@ Options:
   --budget <n>              Max posted findings per PR (default: 12)
   --confidence <n>          Confidence floor 0..1 (default: 0.7)
   --max-turns <n>           Max tool turns for agentic strategies (default: 10)
-  --reviewbench-dir <dir>   Local ReviewBench clone path (default: /tmp/opencode/reviewbench)
+  --reviewbench-dir <dir>   Local ReviewBench clone path (default: $TMPDIR/detektive-reviewbench/reviewbench)
   --out-dir <dir>           Output directory (pass existing dir to resume completed PRs/scores)
   --skip-judge              Produce findings only; skip ReviewBench npm run judge
   --dry-run                 Clone mirrors & run Stage 1 diff prep only (0 LLM calls)
@@ -571,7 +575,7 @@ async function main() {
         };
         const out =
           strategy === 'detektive'
-            ? await runReviewEngine({ ...sharedOpts, mode: 'thorough' })
+            ? await runReviewEngine({ ...sharedOpts, mode: 'lenient' })
             : await runPrototypeStrategy({ ...sharedOpts, strategy });
 
         agg.findingsPosted += out.result.metrics.posted;

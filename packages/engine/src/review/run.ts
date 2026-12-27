@@ -28,13 +28,13 @@ import {
 } from './types.js';
 
 const DEFAULT_BUDGET_BY_MODE: Record<ReviewMode, number> = {
-  human: 10,
-  thorough: 40,
+  strict: 10,
+  lenient: 40,
 };
 
 const DEFAULT_CONFIDENCE_BY_MODE: Record<ReviewMode, number> = {
-  human: 0.7,
-  thorough: 0.5,
+  strict: 0.7,
+  lenient: 0.5,
 };
 
 const DEFAULT_MAX_TURNS = 12;
@@ -352,7 +352,7 @@ function renderAllSliceDiffs(slices: readonly ReviewSlice[]): string {
  */
 export async function runReviewEngine(options: ReviewRunOptions): Promise<ReviewRunOutput> {
   const startedAt = Date.now();
-  const mode: ReviewMode = options.mode ?? 'thorough';
+  const mode: ReviewMode = options.mode ?? 'lenient';
   const budget = options.budget ?? DEFAULT_BUDGET_BY_MODE[mode];
   const confidenceFloor = options.confidenceFloor ?? DEFAULT_CONFIDENCE_BY_MODE[mode];
   const baseMaxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
@@ -502,7 +502,7 @@ export async function runReviewEngine(options: ReviewRunOptions): Promise<Review
       baseSha: workspace.baseSha,
       headSha: workspace.headSha,
       reviewCwd: workspace.reviewCwd,
-      strict: mode === 'human',
+      strict: mode === 'strict',
       maxTurns: baseMaxTurns,
       runOptions: options,
       tracker,

@@ -20,26 +20,74 @@ import type {
 import { createReadOnlyWorkspaceTools } from './workspace-tools.js';
 
 const DEFAULT_MAX_TURNS = 12;
+const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
-const ENV_KEYS: Record<ProviderName, string> = {
+type BuiltInProviderName = Exclude<ProviderName, 'custom'>;
+
+const ENV_KEYS: Record<BuiltInProviderName, string> = {
   anthropic: 'ANTHROPIC_API_KEY',
   openai: 'OPENAI_API_KEY',
   google: 'GOOGLE_GENERATIVE_AI_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
 };
 
 function isProviderName(value: unknown): value is ProviderName {
-  return value === 'anthropic' || value === 'openai' || value === 'google';
+  return (
+    value === 'anthropic' ||
+    value === 'openai' ||
+    value === 'google' ||
+    value === 'openrouter' ||
+    value === 'custom'
+  );
 }
 
-function resolveModel(config: DetektiveHarnessConfig): LanguageModel {
+function validateBaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid baseUrl "${raw}". Expected an http:// or https:// URL.`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Invalid baseUrl "${raw}". Expected an http:// or https:// URL.`);
+  }
+  return trimmed;
+}
+
+function resolveBaseUrl(config: DetektiveHarnessConfig): string | undefined {
+  const raw =
+    config.baseUrl ??
+    (config.provider === 'custom' ? process.env['DETEKTIVE_BASE_URL'] : undefined);
+  if (raw === undefined || raw.trim().length === 0) {
+    return undefined;
+  }
+  return validateBaseUrl(raw);
+}
+
+function resolveModel(config: DetektiveHarnessConfig, baseUrl: string | undefined): LanguageModel {
   if (config.languageModel) {
     return config.languageModel;
   }
 
   if (!isProviderName(config.provider)) {
     throw new Error(
-      `Unknown Detektive harness provider "${String(config.provider)}". Expected one of: anthropic, openai, google.`,
+      `Unknown Detektive harness provider "${String(config.provider)}". Expected one of: anthropic, openai, google, openrouter, custom.`,
     );
+  }
+
+  if (config.provider === 'custom') {
+    if (!baseUrl) {
+      throw new Error(
+        'Provider "custom" requires a base URL. Pass --base-url, config.baseUrl, or set DETEKTIVE_BASE_URL.',
+      );
+    }
+    if (config.model.trim().length === 0) {
+      throw new Error('Provider "custom" requires a non-empty model id.');
+    }
+    const apiKey =
+      config.apiKey ?? process.env['DETEKTIVE_API_KEY'] ?? process.env['OPENAI_API_KEY'] ?? '';
+    return createOpenAI({ baseURL: baseUrl, apiKey, name: 'custom' }).chat(config.model);
   }
 
   const envKey = ENV_KEYS[config.provider];
@@ -48,13 +96,33 @@ function resolveModel(config: DetektiveHarnessConfig): LanguageModel {
     throw new Error(`No API key for provider "${config.provider}". Set ${envKey} or pass apiKey.`);
   }
 
+  if (config.provider === 'openrouter') {
+    if (config.model.trim().length === 0) {
+      throw new Error('Provider "openrouter" requires a non-empty model id.');
+    }
+    return createOpenAI({
+      baseURL: baseUrl ?? DEFAULT_OPENROUTER_BASE_URL,
+      apiKey,
+      name: 'openrouter',
+      headers: {
+        'HTTP-Referer': 'https://detektive.dev',
+        'X-Title': 'Detektive',
+      },
+    }).chat(config.model);
+  }
+
+  const providerOptions = {
+    apiKey,
+    ...(baseUrl !== undefined ? { baseURL: baseUrl } : {}),
+  };
+
   switch (config.provider) {
     case 'anthropic':
-      return createAnthropic({ apiKey })(config.model);
+      return createAnthropic(providerOptions)(config.model);
     case 'openai':
-      return createOpenAI({ apiKey })(config.model);
+      return createOpenAI(providerOptions)(config.model);
     case 'google':
-      return createGoogleGenerativeAI({ apiKey })(config.model);
+      return createGoogleGenerativeAI(providerOptions)(config.model);
   }
 }
 
@@ -184,12 +252,16 @@ function summarizeStepsForSynthesis(
  * tool loop via Vercel AI SDK.
  */
 export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness {
-  const model = resolveModel(config);
+  const baseUrl = resolveBaseUrl(config);
+  const model = resolveModel(config, baseUrl);
+  const effectiveBaseUrl =
+    baseUrl ?? (config.provider === 'openrouter' ? DEFAULT_OPENROUTER_BASE_URL : undefined);
   const agentic = config.agentic === true;
   const configSnapshot: Readonly<Record<string, unknown>> = {
     harness: 'detektive',
     provider: config.provider,
     model: config.model,
+    ...(effectiveBaseUrl !== undefined ? { baseUrl: effectiveBaseUrl } : {}),
     ...(agentic ? { agentic: true } : {}),
     ...(config.maxTurns !== undefined ? { maxTurns: config.maxTurns } : {}),
     ...(config.permissionMode !== undefined ? { permissionMode: config.permissionMode } : {}),
@@ -261,16 +333,38 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
       const { system, prompt, schema, signal, onEvent } = opts;
       const toolConfig = resolveActiveTools(config, opts);
 
+      const generateStructuredObject = async (targetPrompt: string): Promise<T> => {
+        try {
+          const formatted = await generateText({
+            model,
+            ...instructions(system),
+            ...abortOption(signal),
+            prompt: targetPrompt,
+            output: Output.object({ schema }),
+          });
+          emitUsage(onEvent, formatted.usage);
+          return formatted.output;
+        } catch (error) {
+          const allowPromptFallback =
+            config.provider === 'custom' || config.provider === 'openrouter';
+          if (!allowPromptFallback || signal?.aborted) {
+            throw error;
+          }
+          // Some OpenAI-compatible / OpenRouter models do not support `response_format: json_schema`.
+          const jsonSchema = zodToJsonSchema(schema);
+          const fallback = await generateText({
+            model,
+            ...instructions(system),
+            ...abortOption(signal),
+            prompt: buildStructuredPrompt(targetPrompt, jsonSchema),
+          });
+          emitUsage(onEvent, fallback.usage);
+          return parseStructuredOutput(fallback.text, schema, 'detektive');
+        }
+      };
+
       if (!toolConfig) {
-        const result = await generateText({
-          model,
-          ...instructions(system),
-          ...abortOption(signal),
-          prompt,
-          output: Output.object({ schema }),
-        });
-        emitUsage(onEvent, result.usage);
-        return result.output;
+        return generateStructuredObject(prompt);
       }
 
       const { tools, maxTurns } = toolConfig;
@@ -325,20 +419,17 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
           .filter((s) => s.length > 0)
           .join('\n\n');
 
-        const formatted = await generateText({
-          model,
-          ...instructions(system),
-          ...abortOption(signal),
-          prompt: synthesisPrompt,
-          output: Output.object({ schema }),
-        });
-        emitUsage(onEvent, formatted.usage);
-        return formatted.output;
+        return generateStructuredObject(synthesisPrompt);
       };
 
-      // Google Gemini does not support combining function calling (`tools`) with
-      // `responseMimeType: "application/json"` (`Output.object`) on the same call.
-      if (config.provider === 'google') {
+      // Google Gemini, OpenRouter, and many OpenAI-compatible custom endpoints do not
+      // reliably support combining function calling (`tools`) with `response_format`
+      // (`Output.object`) on the same call.
+      if (
+        config.provider === 'google' ||
+        config.provider === 'openrouter' ||
+        config.provider === 'custom'
+      ) {
         return runToolLoopThenParse();
       }
 

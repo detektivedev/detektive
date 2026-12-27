@@ -1,8 +1,37 @@
 {
   "name": "@detektive/engine",
-  "version": "0.0.0",
-  "description": "Detektive's harness-agnostic code review engine (git/diff collection, chunking, finder, verifier, post-processing).",
+  "version": "0.1.0",
+  "description": "Detektive's harness-agnostic code review engine (git/diff collection, chunking, dual-seat finder, 3-state verifier, post-processing).",
   "license": "Apache-2.0",
+  "homepage": "https://docs.detektive.dev/architecture/review-engine/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/detektivedev/detektive.git",
+    "directory": "packages/engine"
+  },
+  "bugs": {
+    "url": "https://github.com/detektivedev/detektive/issues"
+  },
+  "keywords": [
+    "detektive",
+    "code-review",
+    "ai-code-review",
+    "static-analysis",
+    "pull-request",
+    "git-diff"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,15 +40,12 @@
       "@detektive/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    },
-    "./prototypes": {
-      "@detektive/source": "./src/prototypes/index.ts",
-      "types": "./dist/prototypes/index.d.ts",
-      "import": "./dist/prototypes/index.js"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/prototypes",
+    "!dist/prototypes/**"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

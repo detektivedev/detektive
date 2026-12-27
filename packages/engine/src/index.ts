@@ -12,7 +12,7 @@
  *   SHA-256 fingerprinting, inline suppressions, confidence gating, severity budget).
  *
  * Archived experimental strategies from ReviewBench ablation runs live under
- * `@detektive/engine/prototypes`.
+ * `packages/engine/src/prototypes/` in the source repository.
  */
 export {
   computeFileRiskScore,

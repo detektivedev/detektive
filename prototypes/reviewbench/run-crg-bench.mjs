@@ -3,7 +3,7 @@
  * Phase 2 ReviewBench A/B Benchmark: Detektive vs. Detektive + code-review-graph (CRG).
  *
  * Benchmarks up to 4 variants side-by-side on the exact same ReviewBench PRs using
- * Detektive's production `runReviewEngine` pipeline (`mode: 'thorough'`) and scores
+ * Detektive's production `runReviewEngine` pipeline (`mode: 'lenient'`) and scores
  * every variant with ReviewBench's official `npm run judge`:
  *
  *   - `detektive`   : Production Dual-Seat + Second-Look + 3-State Verifier baseline.
@@ -59,8 +59,16 @@ const VALID_VARIANTS = [
 const DEFAULT_VARIANTS = ['detektive', 'crg-seed', 'crg-tools', 'crg-hybrid'];
 const GRAPH_TOOL_NAMES = ['graph_detect_changes', 'graph_impact', 'graph_query', 'graph_search'];
 const CODEGRAPH_TOOL_NAMES = ['cg_explore', 'cg_impact', 'cg_query', 'cg_search'];
-const CODEGRAPH_BENCH_PKG = '/tmp/opencode/codegraph-bench/node_modules/@colbymchenry/codegraph';
-const CODEGRAPH_BENCH_BIN = '/tmp/opencode/codegraph-bench/node_modules/.bin/codegraph';
+const BENCH_TEMP_ROOT =
+  process.env['DETEKTIVE_BENCH_TMP'] ?? path.join(os.tmpdir(), 'detektive-reviewbench');
+const CODEGRAPH_BENCH_PKG = path.join(
+  BENCH_TEMP_ROOT,
+  'codegraph-bench/node_modules/@colbymchenry/codegraph',
+);
+const CODEGRAPH_BENCH_BIN = path.join(
+  BENCH_TEMP_ROOT,
+  'codegraph-bench/node_modules/.bin/codegraph',
+);
 const CODEGRAPH_DIR_NAME = '.codegraph-detektive-bench';
 const DEFAULT_PR_INDICES = [6, 8];
 const SAFE_GIT_REF_PATTERN = /^[0-9a-zA-Z._/@~^][0-9a-zA-Z._/@~^-]*$/;
@@ -84,9 +92,13 @@ function parseArgs(argv) {
     model: 'gemini-4-neon',
     judgeProvider: undefined,
     judgeModel: undefined,
-    reviewbenchDir: '/tmp/opencode/reviewbench',
-    repoCacheDir: '/tmp/opencode/reviewbench-repos',
-    outDir: `/tmp/opencode/reviewbench-runs/crg-${new Date().toISOString().replace(/[:.]/g, '-')}`,
+    reviewbenchDir: path.join(BENCH_TEMP_ROOT, 'reviewbench'),
+    repoCacheDir: path.join(BENCH_TEMP_ROOT, 'reviewbench-repos'),
+    outDir: path.join(
+      BENCH_TEMP_ROOT,
+      'runs',
+      `crg-${new Date().toISOString().replace(/[:.]/g, '-')}`,
+    ),
     baselineDir: undefined,
     budget: 40,
     confidence: 0.5,
@@ -1504,7 +1516,7 @@ async function main() {
           base: task.base,
           head: task.head,
           harness,
-          mode: 'thorough',
+          mode: 'lenient',
           repo: task.nwo,
           pr: task.pr_number,
           prTitle: task.title,

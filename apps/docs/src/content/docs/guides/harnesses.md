@@ -34,23 +34,25 @@ export interface Harness {
 
 `@detektive/llm` pre-registers three harnesses in `defaultHarnessRegistry`:
 
-| Harness      | Subpath / Runtime                                                        | `agentic` | `structuredOutput` | `events` | Best for                                                                            |
-| ------------ | ------------------------------------------------------------------------ | --------- | ------------------ | -------- | ----------------------------------------------------------------------------------- |
-| `detektive`  | `@detektive/llm/harness/detektive` (Vercel AI SDK)                       | `false`   | `true`             | `true`   | Fast, deterministic BYO-key reviews in CI with Anthropic, OpenAI, or Google keys.   |
-| `claudecode` | `@detektive/llm/harness/claudecode` (`@anthropic-ai/claude-agent-sdk`)   | `true`    | `true`             | `true`   | Deep multi-file exploration in read-only mode using Claude Code's native tools.     |
-| `opencode`   | `@detektive/llm/harness/opencode` (`@opencode/client` + `@opencode/sdk`) | `true`    | `false`*           | `true`   | Multi-provider agentic reviews via a local OpenCode service or embedded SDK server. |
+| Harness      | Subpath / Runtime                                                        | `agentic`      | `structuredOutput` | `events` | Best for                                                                                                                                               |
+| ------------ | ------------------------------------------------------------------------ | -------------- | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `detektive`  | `@detektive/llm/harness/detektive` (Vercel AI SDK)                       | `configurable` | `true`             | `true`   | Fast, deterministic BYO-key reviews in CI with Anthropic, OpenAI, or Google keys, with optional sandboxed read-only workspace tools (`agentic: true`). |
+| `claudecode` | `@detektive/llm/harness/claudecode` (`@anthropic-ai/claude-agent-sdk`)   | `true`         | `true`             | `true`   | Deep multi-file exploration in read-only mode using Claude Code's native tools.                                                                        |
+| `opencode`   | `@detektive/llm/harness/opencode` (`@opencode/client` + `@opencode/sdk`) | `true`         | `false`*           | `true`   | Multi-provider agentic reviews via a local OpenCode service or embedded SDK server.                                                                    |
 
 _\*`opencode` uses `@detektive/llm`'s automatic JSON-Schema prompt builder and Zod parser (`parseStructuredOutput`) for `object()` calls._
 
 ### 1. `detektive` (BYO-Key Default)
 
-The default harness uses the Vercel AI SDK (`generateText` + `Output.object`) and supports three built-in providers:
+The default harness uses the Vercel AI SDK (`generateText` + `Output.object`) and supports four built-in providers (`anthropic`, `openai`, `google`, `openrouter`) plus any OpenAI-compatible custom endpoint (`custom`). Setting `agentic: true` (enabled automatically by `detektive review`) equips the model with sandboxed read-only workspace tools (`read_file`, `list_files`, `grep_search`, `git_show`), with optional `extraTools` and `prepareStep` hooks for custom workflows:
 
-| Provider (`--provider`)     | Environment Variable           |
-| --------------------------- | ------------------------------ |
-| `anthropic` _(CLI default)_ | `ANTHROPIC_API_KEY`            |
-| `openai`                    | `OPENAI_API_KEY`               |
-| `google`                    | `GOOGLE_GENERATIVE_AI_API_KEY` |
+| Provider (`--provider`)     | Environment Variable(s)                                                                | Notes                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `anthropic` _(CLI default)_ | `ANTHROPIC_API_KEY`                                                                    | Optional `baseUrl` / `--base-url` override for proxies.                                      |
+| `openai`                    | `OPENAI_API_KEY`                                                                       | Optional `baseUrl` / `--base-url` override for proxies.                                      |
+| `google`                    | `GOOGLE_GENERATIVE_AI_API_KEY`                                                         | Optional `baseUrl` / `--base-url` override for proxies.                                      |
+| `openrouter`                | `OPENROUTER_API_KEY`                                                                   | Routes to `https://openrouter.ai/api/v1` (overridable via `baseUrl` / `--base-url`).         |
+| `custom`                    | `DETEKTIVE_BASE_URL` (or `baseUrl`), `DETEKTIVE_API_KEY` / `OPENAI_API_KEY` (optional) | OpenAI-compatible `/chat/completions` endpoint (Ollama, vLLM, LM Studio, LiteLLM, gateways). |
 
 ```ts
 import { createHarness } from '@detektive/llm';
@@ -59,7 +61,19 @@ const harness = createHarness({
   harness: 'detektive',
   provider: 'anthropic',
   model: 'claude-opus-5-6',
+  agentic: true, // enables read-only workspace tools (read_file, list_files, grep_search, git_show)
+  cwd: process.cwd(),
   // apiKey is optional; defaults to ANTHROPIC_API_KEY
+});
+
+// Or point at any OpenAI-compatible endpoint (e.g. Ollama, vLLM, OpenRouter)
+const customHarness = createHarness({
+  harness: 'detektive',
+  provider: 'custom',
+  baseUrl: 'http://localhost:11434/v1',
+  model: 'qwen2.5-coder:32b',
+  agentic: true,
+  cwd: process.cwd(),
 });
 ```
 

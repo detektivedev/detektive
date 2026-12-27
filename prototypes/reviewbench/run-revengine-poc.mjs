@@ -7,14 +7,15 @@
  *
  * Usage:
  *   export GOOGLE_GENERATIVE_AI_API_KEY="..." # or GEMINI_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY
- *   node scripts/run-revengine-poc.mjs \
+ *   node prototypes/reviewbench/run-revengine-poc.mjs \
  *     --provider google \
  *     --model gemini-4-neon \
- *     --out-dir /tmp/opencode/reviewbench-runs/2026-12-24T21-33-15-765Z
+ *     --out-dir <run-dir>
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -33,6 +34,9 @@ const JUDGE_API_KEY_ENV = {
   openrouter: 'OPENROUTER_API_KEY',
 };
 
+const BENCH_TEMP_ROOT =
+  process.env['DETEKTIVE_BENCH_TMP'] ?? path.join(os.tmpdir(), 'detektive-reviewbench');
+
 function parseArgs(argv) {
   const args = {
     prs: [6, 8],
@@ -47,10 +51,14 @@ function parseArgs(argv) {
     recheck: 'off',
     maxTurns: 40,
     timeBudgetSec: 780,
-    revEngineDir: '/tmp/opencode/rev-engine',
-    reviewbenchDir: '/tmp/opencode/reviewbench',
-    repoCacheDir: '/tmp/opencode/reviewbench-repos',
-    outDir: '/tmp/opencode/reviewbench-runs/2026-12-24T21-33-15-765Z',
+    revEngineDir: path.join(BENCH_TEMP_ROOT, 'rev-engine'),
+    reviewbenchDir: path.join(BENCH_TEMP_ROOT, 'reviewbench'),
+    repoCacheDir: path.join(BENCH_TEMP_ROOT, 'reviewbench-repos'),
+    outDir: path.join(
+      BENCH_TEMP_ROOT,
+      'runs',
+      `rev-engine-${new Date().toISOString().replace(/[:.]/g, '-')}`,
+    ),
     label: 'rev-engine-upstream',
     skipJudge: false,
   };

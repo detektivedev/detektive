@@ -4,13 +4,13 @@ import { z } from 'zod';
 
 /**
  * Output strictness mode for Detektive's review pipeline:
- * - `'human'`: concise developer PR review — strict verification (`confirmed` only),
+ * - `'strict'`: concise developer PR review — strict verification (`confirmed` only),
  *   tighter comment budget (default 10) and confidence floor (default 0.7).
- * - `'thorough'`: exhaustive agent/benchmark review — lenient verification (`confirmed`
+ * - `'lenient'`: exhaustive agent/benchmark review — lenient verification (`confirmed`
  *   and `uncertain` survive, only `rejected` is dropped), higher budget (default 40)
  *   and lower confidence floor (default 0.5).
  */
-export const REVIEW_MODES = ['human', 'thorough'] as const;
+export const REVIEW_MODES = ['strict', 'lenient'] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];
 
 export function isReviewMode(value: string): value is ReviewMode {
@@ -128,7 +128,7 @@ export interface ReviewRunOptions {
   readonly base: string;
   readonly head: string;
   readonly harness: Harness;
-  /** Output strictness mode: `'human'` (strict, concise) or `'thorough'` (lenient, exhaustive). Defaults to `'thorough'`. */
+  /** Output strictness mode: `'strict'` (concise, confirmed-only) or `'lenient'` (exhaustive, keeps uncertain). Defaults to `'lenient'`. */
   readonly mode?: ReviewMode;
   readonly repo?: string;
   readonly pr?: number;

@@ -4,5 +4,5 @@
     "noEmit": true,
     "customConditions": ["@detektive/source"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"]
 }

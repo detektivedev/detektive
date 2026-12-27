@@ -1,12 +1,12 @@
 name: Release
 
-# Publishes the public packages (@detektive/schema, @detektive/llm,
-# @detektive/cli) to npm when a vX.Y.Z tag is pushed. Private packages
-# (server, web, ee) are skipped automatically.
+# Validates and publishes the public packages (@detektive/schema, @detektive/llm,
+# @detektive/engine, @detektive/cli) to npm and creates a GitHub Release when a
+# vX.Y.Z tag is pushed. Private packages (ui, server, web, docs, ee) are skipped
+# automatically by `pnpm publish -r`.
 #
 # Requires an NPM_TOKEN repository secret with publish rights to the
-# @detektive npm scope. Until that exists, this workflow will fail at the
-# publish step — everything before it (build) still validates the release.
+# @detektive npm scope (or npm Trusted Publishing configured for this workflow).
 
 on:
   push:
@@ -15,9 +15,10 @@ on:
 
 jobs:
   publish:
+    name: validate · publish · github release
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write # create GitHub Release
       id-token: write # npm provenance
     steps:
       - uses: actions/checkout@v7
@@ -32,13 +33,64 @@ jobs:
           cache: pnpm
           registry-url: "https://registry.npmjs.org"
 
+      - name: Verify tag matches publishable package versions
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const tag = process.env.GITHUB_REF_NAME || "";
+            const expected = tag.startsWith("v") ? tag.slice(1) : tag;
+            const pkgs = [
+              "packages/schema/package.json",
+              "packages/llm/package.json",
+              "packages/engine/package.json",
+              "packages/cli/package.json",
+            ];
+            for (const file of pkgs) {
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              if (pkg.version !== expected) {
+                console.error(`Version mismatch in ${file}: expected ${expected} (from tag ${tag}), found ${pkg.version}`);
+                process.exit(1);
+              }
+            }
+            console.log(`All publishable packages match tag ${tag} (${expected}).`);
+          '
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        run: pnpm format:check
 
       - name: Build
         run: pnpm build
 
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm exec turbo run test --filter=!@detektive/web
+
       - name: Publish to npm
-        run: pnpm publish -r --access public --no-git-checks --provenance
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" == *-* ]]; then
+            pnpm publish -r --access public --tag next --no-git-checks --provenance
+          else
+            pnpm publish -r --access public --no-git-checks --provenance
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          ARGS=(--verify-tag --generate-notes --title "$TAG")
+          if [[ "$TAG" == *-* ]]; then
+            ARGS+=(--prerelease)
+          fi
+          gh release create "$TAG" "${ARGS[@]}"

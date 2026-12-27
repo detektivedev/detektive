@@ -7,6 +7,16 @@ The `@detektive/cli` package provides the `detektive` command for reviewing git 
 
 ## Running the CLI
 
+Install globally or run directly with `npx`:
+
+```bash
+npm install -g @detektive/cli
+detektive --help
+
+# or without installing globally
+npx @detektive/cli --help
+```
+
 During local development in the monorepo, run `detektive` through pnpm:
 
 ```bash
@@ -31,22 +41,25 @@ detektive review [options]
 
 ### Options
 
-| Flag                       | Default                               | Description                                                                                                                    |
-| -------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `--base <ref>`             | `origin/main`                         | Base git ref to diff against.                                                                                                  |
-| `--head <ref>`             | `HEAD`                                | Head git ref to review.                                                                                                        |
-| `--harness <name>`         | `detektive`                           | LLM harness to run (`detektive`, `claudecode`, `opencode`, or any registered custom harness).                                  |
-| `--provider <name>`        | `anthropic` _(for `detektive`)_       | LLM provider (`anthropic`, `openai`, or `google` for `detektive`; or an OpenCode provider ID when using `--harness opencode`). |
-| `--model <id>`             | `claude-opus-5-6` _(for `detektive`)_ | Model identifier. Defaults to `claude-opus-5-6` for `detektive`, and to the underlying harness's default otherwise.            |
-| `--permission-mode <mode>` | `read-only`                           | Tool permission policy for agentic harnesses: `read-only`, `default`, `auto`, or `bypass`.                                     |
-| `--max-turns <n>`          | _(unset)_                             | Maximum number of agentic turns (positive integer) for agent harnesses such as `claudecode`.                                   |
-| `--opencode-url <url>`     | _(unset)_                             | Explicit OpenCode server URL when using `--harness opencode` (bypasses local service discovery).                               |
-| `--opencode-mode <mode>`   | `auto`                                | OpenCode backend resolution strategy: `auto`, `client`, or `sdk`.                                                              |
-| `--budget <n>`             | `10`                                  | Maximum number of review comments to post in this run.                                                                         |
-| `--confidence <n>`         | `0.7`                                 | Confidence floor in `0..1`; findings scored below this threshold are dropped.                                                  |
-| `--repo <owner/name>`      | _(unset)_                             | Repository slug embedded in the emitted `ReviewResult` (falls back to `unknown/unknown`).                                      |
-| `--pr <number>`            | _(unset)_                             | Pull request number embedded in the emitted `ReviewResult` (falls back to `1`).                                                |
-| `--json`                   | `false`                               | Emit the raw schema-v1 `ReviewResult` JSON document to `stdout`.                                                               |
+| Flag                       | Default                               | Description                                                                                                                                                                                |
+| -------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--base <ref>`             | `origin/main`                         | Base git ref to diff against.                                                                                                                                                              |
+| `--head <ref>`             | `HEAD`                                | Head git ref to review.                                                                                                                                                                    |
+| `--mode <mode>`            | `strict`                              | Output strictness mode (`strict` keeps only `confirmed` findings; `lenient` also keeps `uncertain` findings with wider limits).                                                            |
+| `--harness <name>`         | `detektive`                           | LLM harness to run (`detektive`, `claudecode`, `opencode`, or any registered custom harness).                                                                                              |
+| `--provider <name>`        | `anthropic` _(for `detektive`)_       | LLM provider (`anthropic`, `openai`, `google`, `openrouter`, or `custom` for `detektive`; or an OpenCode provider ID when using `--harness opencode`).                                     |
+| `--model <id>`             | `claude-opus-5-6` _(for `detektive`)_ | Model identifier. Defaults to `claude-opus-5-6` for `detektive`, required for `--provider openrouter` / `custom`, and harness default otherwise.                                           |
+| `--base-url <url>`         | _(unset)_                             | API base URL (required for `--provider custom` unless `DETEKTIVE_BASE_URL` is set; defaults to `https://openrouter.ai/api/v1` for `openrouter`; optional override for built-in providers). |
+| `--permission-mode <mode>` | `read-only`                           | Tool permission policy for agentic harnesses: `read-only`, `default`, `auto`, or `bypass`.                                                                                                 |
+| `--max-turns <n>`          | _(unset)_                             | Maximum number of agentic turns per pass (positive integer).                                                                                                                               |
+| `--opencode-url <url>`     | _(unset)_                             | Explicit OpenCode server URL when using `--harness opencode` (bypasses local service discovery).                                                                                           |
+| `--opencode-mode <mode>`   | `auto`                                | OpenCode backend resolution strategy: `auto`, `client`, or `sdk`.                                                                                                                          |
+| `--budget <n>`             | `10` (`strict`) / `40` (`lenient`)    | Maximum number of review comments to post in this run.                                                                                                                                     |
+| `--confidence <n>`         | `0.7` (`strict`) / `0.5` (`lenient`)  | Confidence floor in `0..1`; findings scored below this threshold are dropped.                                                                                                              |
+| `--repo <owner/name>`      | _(inferred from git remote)_          | Repository slug embedded in the emitted `ReviewResult` (falls back to `unknown/unknown`).                                                                                                  |
+| `--pr <number>`            | _(unset)_                             | Pull request number embedded in the emitted `ReviewResult` (falls back to `1`).                                                                                                            |
+| `--cwd <path>`             | `process.cwd()`                       | Repository directory to review.                                                                                                                                                            |
+| `--json`                   | `false`                               | Emit the raw schema-v1 `ReviewResult` JSON document to `stdout`.                                                                                                                           |
 
 ### Examples
 
@@ -65,6 +78,29 @@ detektive review --provider openai --model gpt-5 --budget 5 --confidence 0.8
 
 export GOOGLE_GENERATIVE_AI_API_KEY="..."
 detektive review --provider google --model gemini-2.5-pro --json
+```
+
+Use OpenRouter or any OpenAI-compatible custom endpoint (Ollama, vLLM, LM Studio, LiteLLM, or an internal gateway):
+
+```bash
+# OpenRouter (reads OPENROUTER_API_KEY)
+export OPENROUTER_API_KEY="sk-or-..."
+detektive review \
+  --provider openrouter \
+  --model anthropic/claude-sonnet-4.5
+
+# Local Ollama (no API key required)
+detektive review \
+  --provider custom \
+  --base-url http://localhost:11434/v1 \
+  --model qwen2.5-coder:32b
+
+# Authenticated OpenAI-compatible gateway (uses DETEKTIVE_API_KEY or OPENAI_API_KEY)
+export DETEKTIVE_API_KEY="..."
+detektive review \
+  --provider custom \
+  --base-url https://llm.internal.example/v1 \
+  --model my-model
 ```
 
 Run a read-only agentic review via Claude Code:
@@ -120,7 +156,7 @@ When `--json` is passed, `detektive review` writes a `ReviewResult` object (defi
 }
 ```
 
-> **Note:** Review orchestration is actively being built according to the [Review Engine Architecture RFC](/architecture/review-engine/). Today, `detektive review` validates harness configuration and credentials fail-fast, then emits a schema-valid empty `ReviewResult` envelope.
+> **Note:** `detektive review` runs Stages 1–4 of the [Review Engine Architecture](/architecture/review-engine/) end-to-end (git/diff prep, dual-seat agentic discovery, 3-state verification, and deterministic post-processing). Stage 5 execution-backed fix verification is scheduled for Phase 3.
 
 ---
 

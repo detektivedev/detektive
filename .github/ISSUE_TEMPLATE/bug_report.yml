@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Detektive
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Commands, flags, or minimal snippet to reproduce the issue.
+      placeholder: |
+        1. Run `detektive review --base origin/main --head HEAD ...`
+        2. Observe error ...
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Affected package or app
+      options:
+        - "@detektive/cli"
+        - "@detektive/engine"
+        - "@detektive/llm"
+        - "@detektive/schema"
+        - "apps/server"
+        - "apps/web"
+        - "apps/docs"
+        - "Other / Monorepo"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js version, Detektive version, and harness/provider/model used.
+      placeholder: "Linux, Node 24.x, @detektive/cli 0.1.0, detektive / anthropic / claude-opus-5-6"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or output
+      render: shell
+    validations:
+      required: false

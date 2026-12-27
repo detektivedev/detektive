@@ -28,7 +28,7 @@ flowchart TD
 
 - **`@detektive/schema`** remains browser-safe at its root export (with Node-only SHA-256 helpers under `@detektive/schema/node`).
 - **`@detektive/llm`** isolates all provider SDKs and agent runtimes behind `Harness.text()` and `Harness.object()`. The built-in `detektive` BYO-key harness natively supports a sandboxed, read-only multi-step tool loop (`read_file`, `list_files`, `grep_search`, `git_show`) over the reviewed checkout.
-- **`@detektive/engine`** owns git diff preparation, manifest/guideline discovery, parallel dual-seat candidate finding, second-look coverage auditing, 3-state agentic verification with recheck, deterministic post-processing, and worktree fix verification. Archived experimental strategies from benchmark ablations live under `@detektive/engine/prototypes`.
+- **`@detektive/engine`** owns git diff preparation, manifest/guideline discovery, parallel dual-seat candidate finding, second-look coverage auditing, 3-state agentic verification with recheck, deterministic post-processing, and worktree fix verification. Archived experimental strategies from benchmark ablations live in-repo under `packages/engine/src/prototypes/`.
 - **`@detektive/cli`** stays a thin argument-parsing and presentation layer that builds a `Harness`, invokes `@detektive/engine`, and renders human-readable output or `ReviewResult` JSON.
 
 ---
@@ -135,9 +135,9 @@ Before post-processing, a read-only **Agentic Verifier** checks every candidate 
 2. **Distinct locations stay separate**: The same defect in two files/functions is never collapsed as a `duplicateOf`.
 3. **Independent Recheck**: Any `bug` or `security` finding marked `rejected` by the verifier is checked again in a **fresh verifier conversation** (not told of the first rejection); it stays rejected only when _both_ verifiers independently reject it.
 
-#### Output Modes (`--mode human | thorough`)
+#### Output Modes (`--mode strict | lenient`)
 
-| Setting                      | `human` _(CLI default)_   | `thorough` _(agent / benchmark mode)_                          |
+| Setting                      | `strict` _(CLI default)_  | `lenient` _(agent / benchmark mode)_                           |
 | ---------------------------- | ------------------------- | -------------------------------------------------------------- |
 | **Surviving verdicts**       | `confirmed` only (strict) | `confirmed` and `uncertain` (lenient; only `rejected` dropped) |
 | **Default comment budget**   | `10`                      | `40`                                                           |
@@ -207,7 +207,7 @@ During design, we evaluated nine strategy variants on two multi-file ReviewBench
 | `multi-specialist-global-rerank`                         | Prototype      |      9 | 100.0% / 20.3% / **33.8%** |  83.3% / 28.1% / **42.0%** |        0.0% |
 | **Detektive Dual-Seat + Second-Look + 3-State Verifier** | **Production** | **29** |  **93.8% / 41.8% / 57.8%** |  **97.6% / 61.7% / 75.6%** |  **100.0%** |
 
-All earlier experimental strategies and ReviewBench evaluation harnesses are preserved under `packages/engine/src/prototypes/` (`@detektive/engine/prototypes`) and `prototypes/reviewbench/`.
+All earlier experimental strategies and ReviewBench evaluation harnesses are preserved in-repo under `packages/engine/src/prototypes/` and `prototypes/reviewbench/`.
 
 ---
 
@@ -216,7 +216,7 @@ All earlier experimental strategies and ReviewBench evaluation harnesses are pre
 | Phase                                                       | Status       | Scope                                                                                                                                                                                                                                                                             | Key Deliverables                                                                                                                              |
 | ----------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Phase 1 — Deterministic Foundation**                      | **Complete** | `@detektive/engine` Stage 1 (git 3-dot diff, detached worktree, noise filter, line-numbered diffs, base-ref guidelines, touched manifests, semantic chunking) + Stage 4 (quote snapping, lexical dedup, SHA-256 fingerprints, inline suppressions, gating, budget).               | Tested git/diff/post-processing foundation wired into `detektive review`.                                                                     |
-| **Phase 2 — Dual-Seat Agentic Pipeline & 3-State Verifier** | **Complete** | Sandboxed read-only workspace tools in `@detektive/llm` (`detektive` harness), parallel Dual-Seat discovery (`High-Impact 2-Hop` ∥ `Thorough 12-Lens`), Second-Look coverage sweep, and 3-state agentic verifier with rejected bug/security recheck (`human` & `thorough` modes). | End-to-end `detektive review` + ReviewBench evaluation harness (`57.8%` Grounded F1 / `75.6%` Augmented F1 / `100%` High-Sev F1 on 2-PR POC). |
+| **Phase 2 — Dual-Seat Agentic Pipeline & 3-State Verifier** | **Complete** | Sandboxed read-only workspace tools in `@detektive/llm` (`detektive` harness), parallel Dual-Seat discovery (`High-Impact 2-Hop` ∥ `Thorough 12-Lens`), Second-Look coverage sweep, and 3-state agentic verifier with rejected bug/security recheck (`strict` & `lenient` modes). | End-to-end `detektive review` + ReviewBench evaluation harness (`57.8%` Grounded F1 / `75.6%` Augmented F1 / `100%` High-Sev F1 on 2-PR POC). |
 | **Phase 3 — Execution-Backed Fix Verification**             | Planned      | Stage 5 isolated worktree patching (`git apply`) and sandboxed test/build execution populating `Fix.verified` and `FixVerification`.                                                                                                                                              | Verified vs. unverified badges on every suggested fix in CLI, PR comments, and dashboard.                                                     |
 | **Phase 4 — Backend Suppressions & Dispute Loop**           | Planned      | Connect CLI/engine to `@detektive/server` suppression sync (`detektive suppressions list` / `why <fingerprint>`) and PR review ingestion (`POST /v1/reviews`).                                                                                                                    | Full dispute-and-learn loop across teams, backed by Postgres + Angular dashboard.                                                             |
 | **Phase 5 — Self-Measured Accuracy (`detektive bench`)**    | Planned      | Implement `detektive bench -n <count>` to replay Detektive on merged PRs, evaluate precision/recall against real reverts/follow-up fixes, and compare harness/model presets.                                                                                                      | Reproducible per-repo accuracy reports for tuning models, confidence floors, and budgets.                                                     |

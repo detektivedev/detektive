@@ -30,6 +30,7 @@ export interface HarnessCliOptions {
   harness: string;
   provider?: string;
   model?: string;
+  baseUrl?: string;
   agentic?: boolean;
   permissionMode: string;
   maxTurns?: string;
@@ -76,16 +77,22 @@ function parseOptionalPositiveInt(raw: string | undefined, flag: string): number
 export const HARNESS_CONFIG_BUILDERS = new Map<string, HarnessConfigBuilder>([
   [
     'detektive',
-    ({ options, cwd, permissionMode, maxTurns }) =>
-      ({
+    ({ options, cwd, permissionMode, maxTurns }) => {
+      const provider = (options.provider ?? DEFAULT_DETEKTIVE_PROVIDER) as ProviderName;
+      if ((provider === 'custom' || provider === 'openrouter') && options.model === undefined) {
+        throw new Error(`--model <id> is required when using --provider ${provider}.`);
+      }
+      return {
         harness: 'detektive',
-        provider: (options.provider ?? DEFAULT_DETEKTIVE_PROVIDER) as ProviderName,
+        provider,
         model: options.model ?? DEFAULT_DETEKTIVE_MODEL,
+        ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
         cwd,
         ...(options.agentic ? { agentic: true } : {}),
         permissionMode,
         ...(maxTurns !== undefined ? { maxTurns } : {}),
-      }) satisfies DetektiveHarnessConfig,
+      } satisfies DetektiveHarnessConfig;
+    },
   ],
   [
     'claudecode',
@@ -125,6 +132,7 @@ function buildDefaultHarnessConfig({
     permissionMode,
     ...(options.provider !== undefined ? { provider: options.provider } : {}),
     ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
   };
 }

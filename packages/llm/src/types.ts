@@ -1,4 +1,4 @@
-import type { LanguageModel } from 'ai';
+import type { LanguageModel, ToolSet } from 'ai';
 import type { z } from 'zod';
 
 /** Built-in LLM providers supported by Detektive's default harness (`detektive`). */
@@ -103,6 +103,22 @@ export interface DetektiveHarnessConfig {
   allowedTools?: readonly string[];
   /** Optional denylist of built-in read-only tool names. */
   disallowedTools?: readonly string[];
+  /**
+   * Optional additional read-only tools merged into the agentic toolset alongside
+   * Detektive's built-in workspace tools (e.g. code-graph or custom query tools).
+   */
+  extraTools?:
+    | ToolSet
+    | ((ctx: { readonly cwd: string; readonly onEvent?: CompleteOptions['onEvent'] }) => ToolSet);
+  /**
+   * Optional per-step tool-gating hook forwarded to the agentic tool loop
+   * (e.g. restricting `activeTools` on early turns).
+   */
+  prepareStep?: (ctx: {
+    readonly stepNumber: number;
+    readonly maxTurns: number;
+    readonly toolNames: readonly string[];
+  }) => { readonly activeTools?: readonly string[] } | undefined;
   /** Optional pre-configured Vercel AI SDK `LanguageModel` instance (overrides provider/apiKey). */
   languageModel?: LanguageModel;
 }

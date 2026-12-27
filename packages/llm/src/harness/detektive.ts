@@ -101,12 +101,31 @@ function resolveActiveTools(
   const cwd = opts.cwd ?? config.cwd ?? process.cwd();
   const allowedTools = opts.allowedTools ?? config.allowedTools;
   const disallowedTools = opts.disallowedTools ?? config.disallowedTools;
-  const tools = createReadOnlyWorkspaceTools({
+  const baseTools = createReadOnlyWorkspaceTools({
     cwd,
     ...(allowedTools !== undefined ? { allowedTools } : {}),
     ...(disallowedTools !== undefined ? { disallowedTools } : {}),
     ...(opts.onEvent !== undefined ? { onEvent: opts.onEvent } : {}),
   });
+
+  const rawExtra =
+    typeof config.extraTools === 'function'
+      ? config.extraTools({
+          cwd,
+          ...(opts.onEvent !== undefined ? { onEvent: opts.onEvent } : {}),
+        })
+      : config.extraTools;
+
+  const tools: ToolSet = { ...baseTools };
+  if (rawExtra) {
+    const allowedSet = allowedTools !== undefined ? new Set(allowedTools) : undefined;
+    const disallowedSet = new Set(disallowedTools ?? []);
+    for (const [name, definition] of Object.entries(rawExtra)) {
+      if (disallowedSet.has(name)) continue;
+      if (allowedSet !== undefined && !allowedSet.has(name)) continue;
+      tools[name] = definition;
+    }
+  }
 
   if (Object.keys(tools).length === 0) {
     return undefined;
@@ -208,6 +227,21 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
       }
 
       const { tools, maxTurns } = toolConfig;
+      const toolNames = Object.keys(tools);
+      const buildPrepareStep =
+        (disableOnLastStep: boolean) =>
+        ({ stepNumber }: { readonly stepNumber: number }) => {
+          if (disableOnLastStep && stepNumber >= maxTurns - 1) {
+            return { activeTools: [] };
+          }
+          const custom = config.prepareStep?.({ stepNumber, maxTurns, toolNames });
+          if (custom?.activeTools !== undefined) {
+            const valid = custom.activeTools.filter((name) => name in tools);
+            return { activeTools: valid };
+          }
+          return {};
+        };
+
       const result = await generateText({
         model,
         ...instructions(system),
@@ -215,7 +249,7 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
         prompt,
         tools,
         stopWhen: stepCountIs(maxTurns),
-        prepareStep: ({ stepNumber }) => (stepNumber >= maxTurns - 1 ? { activeTools: [] } : {}),
+        prepareStep: buildPrepareStep(true),
       });
       if (onEvent && result.text.length > 0) {
         onEvent({ type: 'text-delta', text: result.text });
@@ -240,6 +274,21 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
       }
 
       const { tools, maxTurns } = toolConfig;
+      const toolNames = Object.keys(tools);
+      const buildPrepareStep =
+        (disableOnLastStep: boolean) =>
+        ({ stepNumber }: { readonly stepNumber: number }) => {
+          if (disableOnLastStep && stepNumber >= maxTurns - 1) {
+            return { activeTools: [] };
+          }
+          const custom = config.prepareStep?.({ stepNumber, maxTurns, toolNames });
+          if (custom?.activeTools !== undefined) {
+            const valid = custom.activeTools.filter((name) => name in tools);
+            return { activeTools: valid };
+          }
+          return {};
+        };
+
       const runToolLoopThenParse = async (): Promise<T> => {
         const jsonSchema = zodToJsonSchema(schema);
         const raw = await generateText({
@@ -249,6 +298,7 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
           prompt: buildStructuredPrompt(prompt, jsonSchema),
           tools,
           stopWhen: stepCountIs(maxTurns),
+          ...(config.prepareStep !== undefined ? { prepareStep: buildPrepareStep(false) } : {}),
         });
         emitUsage(onEvent, raw.usage);
 
@@ -300,7 +350,7 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
           prompt,
           tools,
           stopWhen: stepCountIs(maxTurns),
-          prepareStep: ({ stepNumber }) => (stepNumber >= maxTurns - 1 ? { activeTools: [] } : {}),
+          prepareStep: buildPrepareStep(true),
           output: Output.object({ schema }),
         });
         emitUsage(onEvent, result.usage);

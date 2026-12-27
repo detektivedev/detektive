@@ -26,18 +26,22 @@ const STRATEGIES = [
   'agentic-second-look-lenient',
   'rev-engine-upstream',
 ];
+const CRG_VARIANTS = ['detektive', 'crg-seed', 'crg-tools', 'crg-hybrid'];
 
 function parseArgs(argv) {
   let dir = undefined;
+  let baselineDir = undefined;
   let port = 4173;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--dir' && argv[i + 1]) {
       dir = path.resolve(argv[++i]);
+    } else if (argv[i] === '--baseline-dir' && argv[i + 1]) {
+      baselineDir = path.resolve(argv[++i]);
     } else if (argv[i] === '--port' && argv[i + 1]) {
       port = Number.parseInt(argv[++i], 10);
     }
   }
-  return { dir, port };
+  return { dir, baselineDir, port };
 }
 
 function listRunDirs() {
@@ -60,10 +64,10 @@ function listRunDirs() {
 function resolveRunDir(requestedDir) {
   if (requestedDir && existsSync(requestedDir)) return requestedDir;
   const runs = listRunDirs();
-  // Prefer the most recently modified run that actually has strategy folders
+  // Prefer the most recently modified run that actually has strategy/variant folders
   for (const r of runs) {
     const entries = readdirSync(r.full);
-    if (entries.some((e) => STRATEGIES.includes(e))) return r.full;
+    if (entries.some((e) => STRATEGIES.includes(e) || CRG_VARIANTS.includes(e))) return r.full;
   }
   return runs[0]?.full ?? RUNS_ROOT;
 }
@@ -86,7 +90,7 @@ async function isBenchmarkRunning() {
   try {
     const { stdout } = await execFileAsync('pgrep', [
       '-af',
-      'reviewbench-poc\\.mjs|run-revengine-poc\\.mjs',
+      'reviewbench-poc\\.mjs|run-revengine-poc\\.mjs|run-crg-bench\\.mjs',
     ]);
     return stdout.trim().length > 0;
   } catch {
@@ -94,7 +98,140 @@ async function isBenchmarkRunning() {
   }
 }
 
-async function collectState(runDir) {
+function readStrategyRow(strategy, sDir, running) {
+  if (!existsSync(sDir)) {
+    return {
+      strategy,
+      status: 'pending',
+      prs: [],
+      cand: 0,
+      ver: 0,
+      posted: 0,
+      calls: 0,
+      tools: 0,
+      tokens: 0,
+      timeMs: 0,
+      judge: null,
+    };
+  }
+
+  const fDir = path.join(sDir, 'findings');
+  const mDir = path.join(sDir, 'meta');
+  const scDir = path.join(sDir, 'scoring');
+  const findingFiles = existsSync(fDir)
+    ? readdirSync(fDir)
+        .filter((f) => f.endsWith('.json'))
+        .sort()
+    : [];
+
+  let cand = 0;
+  let ver = 0;
+  let posted = 0;
+  let calls = 0;
+  let tools = 0;
+  let tokens = 0;
+  let timeMs = 0;
+  const prs = [];
+
+  for (const file of findingFiles) {
+    const data = safeJson(path.join(fDir, file));
+    if (!data) continue;
+    const meta = safeJson(path.join(mDir, file.replace(/\.json$/, '.meta.json')));
+    const pPosted = data.findings?.length ?? 0;
+    const pCand = meta?.candidatesGenerated ?? pPosted;
+    const pVer = meta?.candidatesKeptByVerifier ?? pPosted;
+    const pTokens = data.usage?.total_tokens ?? 0;
+    const pTime = data.usage?.time_in_ms ?? 0;
+    posted += pPosted;
+    cand += pCand;
+    ver += pVer;
+    calls += meta?.llmCalls ?? 0;
+    tools += meta?.toolCalls ?? 0;
+    tokens += pTokens;
+    timeMs += pTime;
+    prs.push({
+      key: file.replace(/\.json$/, ''),
+      repo: data.pr?.repo?.replace('https://github.com/', '') ?? file,
+      prNumber: data.pr?.pr_number,
+      posted: pPosted,
+      tokens: pTokens,
+      timeMs: pTime,
+      findings: data.findings ?? [],
+    });
+  }
+
+  const results = safeJson(path.join(scDir, 'results.json'));
+  const details = safeJson(path.join(scDir, 'results.details.json'));
+  const checkpoint = safeJson(path.join(scDir, 'results.checkpoint.json'));
+
+  let status = 'running';
+  if (results) {
+    status = 'done';
+  } else if (checkpoint) {
+    status = 'judging';
+  } else if (!running && findingFiles.length === 0) {
+    status = 'stopped';
+  }
+
+  const macro = results?.macro?.overall ?? null;
+  const micro = results?.micro?.overall ?? null;
+
+  return {
+    strategy,
+    status,
+    prs,
+    cand,
+    ver,
+    posted,
+    calls,
+    tools,
+    tokens,
+    timeMs,
+    judge: macro
+      ? {
+          gp: macro.grounded_precision,
+          gr: macro.grounded_recall,
+          gf1: f1(macro.grounded_precision, macro.grounded_recall),
+          ap: macro.augmented_precision,
+          ar: macro.augmented_recall,
+          af1: f1(macro.augmented_precision, macro.augmented_recall),
+          microAf1: f1(micro?.augmented_precision, micro?.augmented_recall),
+          novelTp: macro.novel_tp_count ?? 0,
+          highR: results?.macro?.by_severity?.high?.grounded_recall ?? null,
+          medR: results?.macro?.by_severity?.medium?.grounded_recall ?? null,
+          lowR: results?.macro?.by_severity?.low?.grounded_recall ?? null,
+          details: details ?? [],
+        }
+      : null,
+  };
+}
+
+function collectBaselineRows(baselineDir) {
+  if (!baselineDir || !existsSync(baselineDir)) return [];
+  // Case 1: baselineDir points directly to a single strategy folder (has findings/)
+  if (existsSync(path.join(baselineDir, 'findings'))) {
+    return [readStrategyRow(`${path.basename(baselineDir)} (baseline)`, baselineDir, false)];
+  }
+  // Case 2: baselineDir points to a parent run directory containing strategy subdirs
+  const subdirs = readdirSync(baselineDir)
+    .filter((name) => {
+      if (name.startsWith('.')) return false;
+      const full = path.join(baselineDir, name);
+      try {
+        return (
+          statSync(full).isDirectory() && existsSync(path.join(full, 'scoring', 'results.json'))
+        );
+      } catch {
+        return false;
+      }
+    })
+    .sort();
+  return subdirs.map((name) =>
+    readStrategyRow(`${name} (baseline)`, path.join(baselineDir, name), false),
+  );
+}
+
+async function collectState(runDir, baselineDir) {
   const running = await isBenchmarkRunning();
   const existingDirs = existsSync(runDir)
     ? readdirSync(runDir).filter((name) => {
@@ -106,120 +243,26 @@ async function collectState(runDir) {
         }
       })
     : [];
+  const isCrgRun =
+    path.basename(runDir).startsWith('crg-') ||
+    (existingDirs.some((d) => CRG_VARIANTS.includes(d)) &&
+      !existingDirs.some((d) => STRATEGIES.includes(d)));
+  const crgBaseList =
+    baselineDir && !existingDirs.includes('detektive')
+      ? CRG_VARIANTS.filter((v) => v !== 'detektive')
+      : CRG_VARIANTS;
+  const baseList = isCrgRun ? crgBaseList : STRATEGIES;
   const activeStrategies = [
-    ...STRATEGIES,
-    ...existingDirs.filter((d) => !STRATEGIES.includes(d)).sort(),
+    ...baseList,
+    ...existingDirs.filter((d) => !baseList.includes(d)).sort(),
   ];
 
-  const rows = [];
-  for (const strategy of activeStrategies) {
-    const sDir = path.join(runDir, strategy);
-    if (!existsSync(sDir)) {
-      rows.push({
-        strategy,
-        status: 'pending',
-        prs: [],
-        cand: 0,
-        ver: 0,
-        posted: 0,
-        calls: 0,
-        tools: 0,
-        tokens: 0,
-        timeMs: 0,
-        judge: null,
-      });
-      continue;
-    }
+  const rows = activeStrategies.map((strategy) =>
+    readStrategyRow(strategy, path.join(runDir, strategy), running),
+  );
 
-    const fDir = path.join(sDir, 'findings');
-    const mDir = path.join(sDir, 'meta');
-    const scDir = path.join(sDir, 'scoring');
-    const findingFiles = existsSync(fDir)
-      ? readdirSync(fDir)
-          .filter((f) => f.endsWith('.json'))
-          .sort()
-      : [];
-
-    let cand = 0;
-    let ver = 0;
-    let posted = 0;
-    let calls = 0;
-    let tools = 0;
-    let tokens = 0;
-    let timeMs = 0;
-    const prs = [];
-
-    for (const file of findingFiles) {
-      const data = safeJson(path.join(fDir, file));
-      if (!data) continue;
-      const meta = safeJson(path.join(mDir, file.replace(/\.json$/, '.meta.json')));
-      const pPosted = data.findings?.length ?? 0;
-      const pCand = meta?.candidatesGenerated ?? pPosted;
-      const pVer = meta?.candidatesKeptByVerifier ?? pPosted;
-      const pTokens = data.usage?.total_tokens ?? 0;
-      const pTime = data.usage?.time_in_ms ?? 0;
-      posted += pPosted;
-      cand += pCand;
-      ver += pVer;
-      calls += meta?.llmCalls ?? 0;
-      tools += meta?.toolCalls ?? 0;
-      tokens += pTokens;
-      timeMs += pTime;
-      prs.push({
-        key: file.replace(/\.json$/, ''),
-        repo: data.pr?.repo?.replace('https://github.com/', '') ?? file,
-        prNumber: data.pr?.pr_number,
-        posted: pPosted,
-        tokens: pTokens,
-        timeMs: pTime,
-        findings: data.findings ?? [],
-      });
-    }
-
-    const results = safeJson(path.join(scDir, 'results.json'));
-    const details = safeJson(path.join(scDir, 'results.details.json'));
-    const checkpoint = safeJson(path.join(scDir, 'results.checkpoint.json'));
-
-    let status = 'running';
-    if (results) {
-      status = 'done';
-    } else if (checkpoint) {
-      status = 'judging';
-    } else if (!running && findingFiles.length === 0) {
-      status = 'stopped';
-    }
-
-    const macro = results?.macro?.overall ?? null;
-    const micro = results?.micro?.overall ?? null;
-
-    rows.push({
-      strategy,
-      status,
-      prs,
-      cand,
-      ver,
-      posted,
-      calls,
-      tools,
-      tokens,
-      timeMs,
-      judge: macro
-        ? {
-            gp: macro.grounded_precision,
-            gr: macro.grounded_recall,
-            gf1: f1(macro.grounded_precision, macro.grounded_recall),
-            ap: macro.augmented_precision,
-            ar: macro.augmented_recall,
-            af1: f1(macro.augmented_precision, macro.augmented_recall),
-            microAf1: f1(micro?.augmented_precision, micro?.augmented_recall),
-            novelTp: macro.novel_tp_count ?? 0,
-            highR: results?.macro?.by_severity?.high?.grounded_recall ?? null,
-            medR: results?.macro?.by_severity?.medium?.grounded_recall ?? null,
-            lowR: results?.macro?.by_severity?.low?.grounded_recall ?? null,
-            details: details ?? [],
-          }
-        : null,
-    });
+  if (baselineDir && path.resolve(baselineDir) !== path.resolve(runDir)) {
+    rows.push(...collectBaselineRows(baselineDir));
   }
 
   return {
@@ -396,14 +439,14 @@ load();
 </body>
 </html>`;
 
-const { dir: initialDir, port } = parseArgs(process.argv.slice(2));
+const { dir: initialDir, baselineDir, port } = parseArgs(process.argv.slice(2));
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
   if (url.pathname === '/api/status') {
     const requested = url.searchParams.get('dir') || initialDir;
     const runDir = resolveRunDir(requested);
-    const state = await collectState(runDir);
+    const state = await collectState(runDir, baselineDir);
     res.writeHead(200, {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',

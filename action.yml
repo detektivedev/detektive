@@ -71,6 +71,10 @@ inputs:
     description: "Optional Detektive API key (dtk_...) to sync suppressions and ingest reviews."
     required: false
     default: ""
+  use-oidc:
+    description: "Authenticate to @detektive/server with a short-lived GitHub Actions OIDC JWT (requires permissions: id-token: write; no detektive-token secret needed)."
+    required: false
+    default: "false"
   strict-backend:
     description: "Fail the action if Detektive backend calls fail (true or false)."
     required: false
@@ -141,6 +145,7 @@ runs:
         DETEKTIVE_COMMENT_ON_CLEAN: ${{ inputs.comment-on-clean }}
         DETEKTIVE_URL: ${{ inputs.detektive-url }}
         DETEKTIVE_TOKEN: ${{ inputs.detektive-token }}
+        DETEKTIVE_USE_OIDC: ${{ inputs.use-oidc }}
         DETEKTIVE_STRICT_BACKEND: ${{ inputs.strict-backend }}
         DETEKTIVE_WORKING_DIRECTORY: ${{ inputs.working-directory }}
         DETEKTIVE_RESULT_PATH: ${{ inputs.result-path }}

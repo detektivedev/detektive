@@ -16,6 +16,7 @@ export interface ServerConfig {
   databaseUrl: string;
   authSecret: string;
   authBaseUrl: string;
+  oidcAudience: string;
   trustedOrigins: string[];
   github?: GitHubOAuthConfig;
   githubApp?: GitHubAppConfig;
@@ -62,6 +63,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   }
 
   const authBaseUrl = env.BETTER_AUTH_URL?.trim() ?? `http://localhost:${port}`;
+  const oidcAudience = env.GITHUB_OIDC_AUDIENCE?.trim() ?? authBaseUrl;
   const trustedOrigins = parseOrigins(env.WEB_ORIGIN);
 
   const githubClientId = env.GITHUB_CLIENT_ID?.trim();
@@ -92,6 +94,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     databaseUrl: databaseUrl ?? DEV_DATABASE_URL,
     authSecret: authSecret ?? DEV_AUTH_SECRET,
     authBaseUrl,
+    oidcAudience,
     trustedOrigins,
     ...(github ? { github } : {}),
     ...(githubApp ? { githubApp } : {}),

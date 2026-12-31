@@ -6,6 +6,7 @@ import { organization } from 'better-auth/plugins/organization';
 import type { GitHubOAuthConfig } from './config.js';
 import type { ServerDatabase } from './db/index.js';
 import { authSchema } from './db/schema.js';
+import { ensurePersonalOrganization } from './orgs/personal.js';
 
 export interface AuthConfig {
   baseUrl: string;
@@ -74,6 +75,37 @@ export function createAuth(db: ServerDatabase, config: AuthConfig): AuthInstance
     }),
     emailAndPassword: {
       enabled: true,
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (createdUser) => {
+            await ensurePersonalOrganization(db, createdUser.id);
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (pendingSession) => {
+            const existingActive =
+              'activeOrganizationId' in pendingSession &&
+              typeof pendingSession.activeOrganizationId === 'string' &&
+              pendingSession.activeOrganizationId.length > 0
+                ? pendingSession.activeOrganizationId
+                : null;
+            if (existingActive) {
+              return { data: pendingSession };
+            }
+            const org = await ensurePersonalOrganization(db, pendingSession.userId);
+            return {
+              data: {
+                ...pendingSession,
+                activeOrganizationId: org.id,
+              },
+            };
+          },
+        },
+      },
     },
     ...(config.github
       ? {

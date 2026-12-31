@@ -20,9 +20,10 @@
     [value]="auth.activeOrganization()?.id ?? ''"
     (change)="selectOrganization($event)"
   >
-    <option value="">Personal workspace</option>
     @for (org of auth.organizations(); track org.id) {
       <option [value]="org.id">{{ org.name }}</option>
+    } @empty {
+      <option value="">Personal</option>
     }
   </select>
 

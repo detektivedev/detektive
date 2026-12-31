@@ -36,9 +36,6 @@ export class GitHubAppSettings implements OnInit {
     if (!this.overview()?.appConfigured) {
       return 'GitHub App credentials are not configured on this server. Set GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_PRIVATE_KEY, and GITHUB_APP_WEBHOOK_SECRET to enable webhook reviews, or use the standalone GitHub Action with an API key below.';
     }
-    if (!this.auth.activeOrganization()) {
-      return 'Select or create an organization workspace in the sidebar to link a GitHub App installation.';
-    }
     if (this.installations().length === 0) {
       return 'No GitHub App installations linked to this workspace yet.';
     }
@@ -73,6 +70,9 @@ export class GitHubAppSettings implements OnInit {
       this.feedback.set({ kind: 'error', text: error });
     } else if (data) {
       this.overview.set(data);
+      if (data.organizationId && !this.auth.activeOrganization()) {
+        await this.auth.refreshSession();
+      }
     }
     this.loading.set(false);
   }
@@ -121,6 +121,7 @@ export class GitHubAppSettings implements OnInit {
       kind: 'success',
       text: 'GitHub App installation verified and linked to this workspace.',
     });
+    await this.auth.refreshSession();
     await this.refresh();
   }
 }

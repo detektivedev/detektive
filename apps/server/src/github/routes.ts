@@ -7,6 +7,7 @@ import type { GitHubAppConfig } from '../config.js';
 import type { ServerDatabase } from '../db/index.js';
 import { account, githubInstallation, githubRepository, member } from '../db/schema.js';
 import type { AppEnv, SessionPrincipal } from '../middleware/auth.js';
+import { ensureActiveOrganizationForSession } from '../orgs/personal.js';
 import { PROBLEM_CONTENT_TYPE, problemResponse } from '../problem.js';
 import {
   type FetchLike,
@@ -233,25 +234,14 @@ async function verifyOrgSessionAccess(
     });
   }
 
-  if (!principal.activeOrganizationId) {
-    return problemResponse(c, {
-      status: 403,
-      slug: 'organization-required',
-      title: 'Workspace Required',
-      detail:
-        'Select or create an organization workspace before linking a GitHub App installation.',
-    });
-  }
+  const organizationId =
+    principal.activeOrganizationId ??
+    (await ensureActiveOrganizationForSession(db, principal.userId, principal.sessionId));
 
   const memberships = await db
     .select()
     .from(member)
-    .where(
-      and(
-        eq(member.userId, principal.userId),
-        eq(member.organizationId, principal.activeOrganizationId),
-      ),
-    )
+    .where(and(eq(member.userId, principal.userId), eq(member.organizationId, organizationId)))
     .limit(1);
   const membership = memberships.at(0);
 
@@ -275,7 +265,7 @@ async function verifyOrgSessionAccess(
 
   return {
     principal,
-    organizationId: principal.activeOrganizationId,
+    organizationId,
     role: membership.role,
   };
 }
@@ -289,28 +279,6 @@ export function registerGitHubRoutes(
 
   app.openapi(listInstallationsRoute, async (c) => {
     if (!options.db) {
-      return c.json(
-        {
-          appConfigured,
-          installUrl,
-          organizationId: null,
-          installations: [],
-        },
-        200,
-      );
-    }
-
-    const principal = c.get('principal');
-    if (principal.kind !== 'session') {
-      return problemResponse(c, {
-        status: 403,
-        slug: 'session-required',
-        title: 'Forbidden',
-        detail: 'Viewing GitHub App installations requires an interactive user session.',
-      });
-    }
-
-    if (!principal.activeOrganizationId) {
       return c.json(
         {
           appConfigured,

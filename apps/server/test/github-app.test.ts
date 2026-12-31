@@ -458,4 +458,37 @@ void describe('GitHub App tenant isolation, installation verification, and webho
     const listABody = (await listAAfterDelete.json()) as { installations: unknown[] };
     assert.equal(listABody.installations.length, 0);
   });
+
+  void it('allows linking a GitHub App installation directly on a solo user default Personal workspace', async () => {
+    const signupRes = await server.app.request('/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Solo Dev',
+        email: 'solo@detektive.dev',
+        password: 'correct-horse-battery-staple',
+      }),
+    });
+    assert.equal(signupRes.status, 200);
+    const soloBody = (await signupRes.json()) as { user: { id: string } };
+    const soloCookie = extractCookieHeader(signupRes);
+
+    await server.db.insert(account).values({
+      id: randomUUID(),
+      accountId: 'gh_solo',
+      providerId: 'github',
+      userId: soloBody.user.id,
+      accessToken: 'gho_user_a_token',
+    });
+
+    const linkRes = await server.app.request('/v1/github/installations/link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: soloCookie },
+      body: JSON.stringify({ installationId: 777 }),
+    });
+    assert.equal(linkRes.status, 200);
+    const linked = (await linkRes.json()) as { installationId: number; accountLogin: string };
+    assert.equal(linked.installationId, 777);
+    assert.equal(linked.accountLogin, 'acme-corp');
+  });
 });

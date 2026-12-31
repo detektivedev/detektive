@@ -101,18 +101,23 @@ void describe('@detektive/server API & Better Auth contract', () => {
     }
   });
 
-  void it('GET /v1/me returns the authenticated session principal', async () => {
+  void it('GET /v1/me returns the authenticated session principal with auto-provisioned Personal workspace', async () => {
     const res = await server.app.request('/v1/me', {
       headers: { Cookie: sessionCookie },
     });
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), {
-      kind: 'session',
-      userId,
-      email: 'ada@detektive.dev',
-      name: 'Ada Lovelace',
-      activeOrganizationId: null,
-    });
+    const body = (await res.json()) as {
+      kind: string;
+      userId: string;
+      email: string;
+      name: string;
+      activeOrganizationId: string | null;
+    };
+    assert.equal(body.kind, 'session');
+    assert.equal(body.userId, userId);
+    assert.equal(body.email, 'ada@detektive.dev');
+    assert.equal(body.name, 'Ada Lovelace');
+    assert.ok(body.activeOrganizationId, 'expected auto-provisioned Personal workspace ID');
   });
 
   void it('supports creating an organization and setting activeOrganizationId on the session', async () => {

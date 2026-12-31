@@ -12,7 +12,7 @@ const CLI_ENTRY = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const PKG_JSON_PATH = new URL('../package.json', import.meta.url);
 
 void describe('@detektive/cli program and options', () => {
-  void it('exposes package version and registers review, suppressions, and bench commands', () => {
+  void it('exposes package version and registers action, review, suppressions, and bench commands', () => {
     const pkg = JSON.parse(readFileSync(PKG_JSON_PATH, 'utf8')) as { version: string };
     assert.equal(VERSION, pkg.version);
 
@@ -21,7 +21,7 @@ void describe('@detektive/cli program and options', () => {
     assert.equal(program.version(), pkg.version);
 
     const commandNames = program.commands.map((cmd) => cmd.name()).sort();
-    assert.deepEqual(commandNames, ['bench', 'review', 'suppressions']);
+    assert.deepEqual(commandNames, ['action', 'bench', 'review', 'suppressions']);
   });
 
   void it('validates permission modes and OpenCode modes', () => {

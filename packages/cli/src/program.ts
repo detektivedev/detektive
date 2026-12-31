@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
+import { registerActionCommand } from './commands/action.js';
 import { registerBenchCommand } from './commands/bench.js';
 import { registerReviewCommand } from './commands/review.js';
 import { registerSuppressionsCommand } from './commands/suppressions.js';
@@ -29,6 +30,7 @@ export function createProgram(): Command {
     .version(VERSION);
 
   registerReviewCommand(program);
+  registerActionCommand(program);
   registerSuppressionsCommand(program);
   registerBenchCommand(program);
 

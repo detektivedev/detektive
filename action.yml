@@ -1,0 +1,156 @@
+name: "Detektive Code Review"
+description: "The open, high-signal AI code reviewer — confidence-gated, comment-budgeted PR reviews with BYO-key or agent harnesses."
+author: "Detektive"
+
+branding:
+  icon: "search"
+  color: "red"
+
+inputs:
+  github-token:
+    description: "GitHub token with pull-requests: write permission for posting review comments."
+    required: false
+    default: ${{ github.token }}
+  mode:
+    description: "Output strictness mode (strict or lenient)."
+    required: false
+    default: "strict"
+  harness:
+    description: "LLM harness to run (detektive, claudecode, or opencode)."
+    required: false
+    default: "detektive"
+  provider:
+    description: "LLM provider (anthropic, openai, google, openrouter, or custom)."
+    required: false
+    default: ""
+  model:
+    description: "Model identifier to use for review passes."
+    required: false
+    default: ""
+  base-url:
+    description: "Custom or override OpenAI-compatible API base URL."
+    required: false
+    default: ""
+  permission-mode:
+    description: "Tool permission mode for agentic harnesses (read-only, default, auto, bypass)."
+    required: false
+    default: "read-only"
+  max-turns:
+    description: "Maximum agentic turns per review pass."
+    required: false
+    default: ""
+  budget:
+    description: "Maximum number of review comments to post (defaults by mode: strict=10, lenient=40)."
+    required: false
+    default: ""
+  confidence:
+    description: "Minimum confidence score 0..1 required to post a finding."
+    required: false
+    default: ""
+  review-event:
+    description: "GitHub PR review event when findings exist (COMMENT or REQUEST_CHANGES)."
+    required: false
+    default: "COMMENT"
+  fail-on:
+    description: "Exit with code 1 when unsuppressed findings match severity (none, security, bug, any)."
+    required: false
+    default: "none"
+  skip-draft:
+    description: "Skip reviewing draft pull requests (true or false)."
+    required: false
+    default: "true"
+  comment-on-clean:
+    description: "Post a summary review comment even when 0 findings are reported (true or false)."
+    required: false
+    default: "false"
+  detektive-url:
+    description: "Optional Detektive server base URL for learned suppressions and review ingestion."
+    required: false
+    default: "https://api.detektive.dev"
+  detektive-token:
+    description: "Optional Detektive API key (dtk_...) to sync suppressions and ingest reviews."
+    required: false
+    default: ""
+  strict-backend:
+    description: "Fail the action if Detektive backend calls fail (true or false)."
+    required: false
+    default: "false"
+  working-directory:
+    description: "Repository working directory to review."
+    required: false
+    default: "."
+  result-path:
+    description: "Path where the schema-v1 ReviewResult JSON artifact will be written."
+    required: false
+    default: ".detektive/review-result.json"
+  dry-run:
+    description: "Run the review and write summary/JSON without posting comments to GitHub."
+    required: false
+    default: "false"
+  cli-version:
+    description: "Version of @detektive/cli to run from npm (e.g. latest or 0.1.0)."
+    required: false
+    default: "latest"
+  node-version:
+    description: "Node.js major version to configure for running Detektive."
+    required: false
+    default: "24"
+
+outputs:
+  findings-count:
+    description: "Total unsuppressed findings emitted in this review."
+    value: ${{ steps.detektive.outputs.findings-count }}
+  posted-count:
+    description: "Number of new findings posted to the pull request."
+    value: ${{ steps.detektive.outputs.posted-count }}
+  suppressed-count:
+    description: "Number of findings muted by inline or backend suppressions."
+    value: ${{ steps.detektive.outputs.suppressed-count }}
+  blocking-count:
+    description: "Number of unsuppressed bug and security findings."
+    value: ${{ steps.detektive.outputs.blocking-count }}
+  result-path:
+    description: "File path of the generated ReviewResult JSON artifact."
+    value: ${{ steps.detektive.outputs.result-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Run Detektive PR review
+      id: detektive
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        DETEKTIVE_MODE: ${{ inputs.mode }}
+        DETEKTIVE_HARNESS: ${{ inputs.harness }}
+        DETEKTIVE_PROVIDER: ${{ inputs.provider }}
+        DETEKTIVE_MODEL: ${{ inputs.model }}
+        DETEKTIVE_BASE_URL: ${{ inputs.base-url }}
+        DETEKTIVE_PERMISSION_MODE: ${{ inputs.permission-mode }}
+        DETEKTIVE_MAX_TURNS: ${{ inputs.max-turns }}
+        DETEKTIVE_BUDGET: ${{ inputs.budget }}
+        DETEKTIVE_CONFIDENCE: ${{ inputs.confidence }}
+        DETEKTIVE_REVIEW_EVENT: ${{ inputs.review-event }}
+        DETEKTIVE_FAIL_ON: ${{ inputs.fail-on }}
+        DETEKTIVE_SKIP_DRAFT: ${{ inputs.skip-draft }}
+        DETEKTIVE_COMMENT_ON_CLEAN: ${{ inputs.comment-on-clean }}
+        DETEKTIVE_URL: ${{ inputs.detektive-url }}
+        DETEKTIVE_TOKEN: ${{ inputs.detektive-token }}
+        DETEKTIVE_STRICT_BACKEND: ${{ inputs.strict-backend }}
+        DETEKTIVE_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        DETEKTIVE_RESULT_PATH: ${{ inputs.result-path }}
+        DETEKTIVE_DRY_RUN: ${{ inputs.dry-run }}
+        DETEKTIVE_CLI_VERSION: ${{ inputs.cli-version }}
+      run: |
+        set -euo pipefail
+        LOCAL_CLI="${GITHUB_ACTION_PATH}/packages/cli/dist/index.js"
+        if [ -f "${LOCAL_CLI}" ]; then
+          node "${LOCAL_CLI}" action
+        else
+          npx --yes "@detektive/cli@${DETEKTIVE_CLI_VERSION}" action
+        fi

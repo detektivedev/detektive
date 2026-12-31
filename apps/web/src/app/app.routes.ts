@@ -1,10 +1,24 @@
 import type { Routes } from '@angular/router';
+import { authGuard, guestGuard } from './auth/guards';
 import { Shell } from './layout/shell';
 
 export const routes: Routes = [
   {
+    path: 'login',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./pages/login/login').then((m) => m.Login),
+    title: 'Sign in · Detektive',
+  },
+  {
+    path: 'signup',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./pages/signup/signup').then((m) => m.Signup),
+    title: 'Create account · Detektive',
+  },
+  {
     path: '',
     component: Shell,
+    canActivate: [authGuard],
     children: [
       {
         path: '',

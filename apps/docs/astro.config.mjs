@@ -45,6 +45,8 @@ export default defineConfig({
         {
           label: 'Guides',
           items: [
+            { label: 'GitHub Action', slug: 'guides/github-action' },
+            { label: 'GitHub App', slug: 'guides/github-app' },
             { label: 'CLI Reference', slug: 'guides/cli' },
             { label: 'LLM Harnesses', slug: 'guides/harnesses' },
           ],

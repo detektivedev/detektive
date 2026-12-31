@@ -50,14 +50,8 @@
       </div>
 
       <div class="d-navbar-end gap-2">
-        <span
-          class="d-badge d-badge-outline border-base-300 text-base-content/70 hidden gap-1.5 font-mono text-xs sm:inline-flex"
-        >
-          <span class="size-1.5 rounded-full bg-base-content/40" aria-hidden="true"></span>
-          CLI only
-        </span>
         <a
-          class="d-btn d-btn-ghost d-btn-sm"
+          class="d-btn d-btn-ghost d-btn-sm hidden sm:inline-flex"
           href="https://docs.detektive.dev"
           rel="noopener noreferrer"
           target="_blank"
@@ -65,13 +59,24 @@
           Docs
         </a>
         <a
-          class="d-btn d-btn-ghost d-btn-sm"
+          class="d-btn d-btn-ghost d-btn-sm hidden sm:inline-flex"
           href="https://github.com/detektivedev/detektive"
           rel="noopener noreferrer"
           target="_blank"
         >
           GitHub
         </a>
+        @if (auth.user(); as currentUser) {
+          <span
+            class="d-badge d-badge-outline border-base-300 text-base-content/80 hidden max-w-48 truncate text-xs md:inline-flex"
+            [title]="currentUser.email"
+          >
+            {{ currentUser.name || currentUser.email }}
+          </span>
+          <button type="button" class="d-btn d-btn-ghost d-btn-sm" (click)="signOut()">
+            Sign out
+          </button>
+        }
       </div>
     </header>
 
@@ -108,17 +113,7 @@
         </a>
       </div>
 
-      <div class="border-b border-base-300 px-4 py-3">
-        <div
-          class="flex items-center justify-between rounded-field border border-base-300 bg-base-200/70 px-3 py-2 text-sm"
-        >
-          <div class="min-w-0">
-            <p class="text-base-content/60 text-xs">Scope</p>
-            <p class="truncate font-medium">All repositories</p>
-          </div>
-          <span class="d-badge d-badge-ghost d-badge-xs font-mono">0</span>
-        </div>
-      </div>
+      <app-workspace-switcher />
 
       <nav class="flex-1 px-3 py-4" aria-label="Main">
         <ul class="d-menu w-full gap-1 p-0">

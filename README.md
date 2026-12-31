@@ -32,15 +32,16 @@ trust**:
 
 ## Current Status (`v0.1.0`)
 
-| Area                                                                                                     | Status         |
-| -------------------------------------------------------------------------------------------------------- | -------------- |
-| `@detektive/schema` — Zod v4 review contract, fingerprints, inline suppressions                          | Ready          |
-| `@detektive/llm` — BYO-key (`detektive`), Claude Code, OpenCode, and custom harnesses                    | Ready          |
-| `@detektive/engine` — Stages 1–4 (git/diff prep, dual-seat discovery, 3-state verifier, post-processing) | Ready          |
-| `@detektive/cli` — `detektive review` (human & JSON output)                                              | Ready          |
-| Stage 5 execution-backed fix verification (`Fix.verified`)                                               | Planned        |
-| `@detektive/server` & `@detektive/web` — backend persistence, suppression sync, dashboard                | Early scaffold |
-| `detektive bench` & `detektive suppressions` CLI subcommands                                             | Scaffolded     |
+| Area                                                                                                     | Status      |
+| -------------------------------------------------------------------------------------------------------- | ----------- |
+| `@detektive/schema` — Zod v4 review contract, fingerprints, inline suppressions                          | Ready       |
+| `@detektive/llm` — BYO-key (`detektive`), Claude Code, OpenCode, and custom harnesses                    | Ready       |
+| `@detektive/engine` — Stages 1–4 (git/diff prep, dual-seat discovery, 3-state verifier, post-processing) | Ready       |
+| `@detektive/cli` — `detektive review` & `detektive action` (human, JSON, & GitHub Action)                | Ready       |
+| GitHub Action (`action.yml`) — PR inline comments, dedup, job summary, optional backend sync             | Ready       |
+| Stage 5 execution-backed fix verification (`Fix.verified`)                                               | Planned     |
+| `@detektive/server` & `@detektive/web` — Better Auth (email/GitHub/orgs/API keys), Drizzle + Postgres    | In progress |
+| `detektive bench` & `detektive suppressions` CLI subcommands                                             | Scaffolded  |
 
 See the [Review Engine Architecture](https://docs.detektive.dev/architecture/review-engine/) for the full 5-stage design and rollout plan.
 
@@ -78,6 +79,36 @@ npx @detektive/cli review --harness opencode --opencode-mode auto
 Add repo-specific review rules in a root `DETEKTIVE.md` (read from `baseSha` so
 a PR cannot weaken its own review guidelines). See [`DETEKTIVE.md`](./DETEKTIVE.md)
 for an example.
+
+### GitHub Action
+
+Run Detektive automatically on pull requests with [`action.yml`](./action.yml):
+
+```yaml
+name: Detektive Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: detektivedev/detektive@v0
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+See the [GitHub Action Guide](https://docs.detektive.dev/guides/github-action/) for all inputs, outputs, other LLM providers, and optional `@detektive/server` suppression/dashboard sync.
 
 ## Repository layout
 

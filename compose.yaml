@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: detektive
+      POSTGRES_PASSWORD: detektive
+      POSTGRES_DB: detektive
+    ports:
+      - "5432:5432"
+    volumes:
+      - detektive_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U detektive -d detektive"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  detektive_pgdata:

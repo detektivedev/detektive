@@ -1,13 +1,13 @@
 import type { ProblemDetails, ProblemValidationError } from '@detektive/schema';
-import type { Context } from 'hono';
+import type { Context, TypedResponse } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { ZodError } from 'zod';
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 export const PROBLEM_BASE_URI = 'https://detektive.dev/problems';
 
-export interface ProblemInput {
-  status: ContentfulStatusCode;
+export interface ProblemInput<S extends ContentfulStatusCode = ContentfulStatusCode> {
+  status: S;
   slug: string;
   title: string;
   detail?: string;
@@ -22,7 +22,10 @@ export function formatZodErrors(error: ZodError): ProblemValidationError[] {
   }));
 }
 
-export function problemResponse(c: Context, input: ProblemInput): Response {
+export function problemResponse<S extends ContentfulStatusCode>(
+  c: Context,
+  input: ProblemInput<S>,
+): Response & TypedResponse<ProblemDetails, S, 'json'> {
   const body: ProblemDetails = {
     type: `${PROBLEM_BASE_URI}/${input.slug}`,
     title: input.title,

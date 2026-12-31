@@ -2,18 +2,24 @@
   <header>
     <h1 class="text-3xl sm:text-4xl">Settings</h1>
     <p class="mt-2 max-w-prose text-base-content/75">
-      Backend API connection, default review policy, and repository guidelines.
+      Account session, CLI and CI API keys, and default review policy.
     </p>
   </header>
 
   <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
     <section class="d-card d-card-border border-base-300 bg-base-100">
       <div class="d-card-body gap-4 p-6">
-        <h2 class="text-xl">Backend connection</h2>
+        <h2 class="text-xl">Account &amp; backend</h2>
         <dl class="space-y-3 text-sm">
           <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
-            <dt class="text-base-content/65">Status</dt>
-            <dd class="font-mono">Not connected</dd>
+            <dt class="text-base-content/65">Signed in as</dt>
+            <dd class="truncate font-mono">{{ auth.user()?.email ?? '—' }}</dd>
+          </div>
+          <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
+            <dt class="text-base-content/65">Active workspace</dt>
+            <dd class="truncate font-mono">
+              {{ auth.activeOrganization()?.name ?? 'Personal workspace' }}
+            </dd>
           </div>
           <div class="flex items-center justify-between gap-4 border-b border-base-300 pb-3">
             <dt class="text-base-content/65">Server package</dt>
@@ -51,4 +57,91 @@
       </div>
     </section>
   </div>
+
+  <app-github-app-settings />
+
+  <section class="d-card d-card-border border-base-300 bg-base-100">
+    <div class="d-card-body gap-5 p-6">
+      <div>
+        <h2 class="text-xl">API keys</h2>
+        <p class="mt-1 text-sm text-base-content/70">
+          Use <code class="font-mono">dtk_</code> keys with
+          <code class="font-mono">Authorization: Bearer</code> or
+          <code class="font-mono">X-API-Key</code> from the Detektive CLI and GitHub Actions.
+        </p>
+      </div>
+
+      <form
+        class="flex flex-col gap-3 sm:flex-row sm:items-end"
+        [formGroup]="keyForm"
+        (ngSubmit)="createApiKey()"
+      >
+        <div class="flex-1 space-y-1.5">
+          <label for="api-key-name" class="block text-sm font-medium">Key label</label>
+          <input
+            id="api-key-name"
+            type="text"
+            placeholder="e.g. GitHub Actions CI"
+            class="d-input d-input-bordered w-full"
+            formControlName="name"
+          />
+        </div>
+        <button type="submit" class="d-btn d-btn-neutral" [disabled]="keyBusy()">
+          Create API key
+        </button>
+      </form>
+
+      @if (keyError(); as error) {
+        <div role="alert" class="d-alert d-alert-error d-alert-soft text-sm">
+          <span>{{ error }}</span>
+        </div>
+      }
+
+      @if (createdKey(); as key) {
+        <div
+          role="status"
+          class="d-alert d-alert-success d-alert-soft flex-col items-stretch gap-2"
+        >
+          <p class="text-sm font-medium">
+            Copy this API key now — you will not be able to view it again.
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <code class="flex-1 break-all rounded-field bg-base-100 px-3 py-2 font-mono text-xs">
+              {{ key }}
+            </code>
+            <button type="button" class="d-btn d-btn-neutral d-btn-sm" (click)="copyCreatedKey()">
+              {{ copied() ? 'Copied' : 'Copy' }}
+            </button>
+          </div>
+        </div>
+      }
+
+      @if (keysLoading()) {
+        <p class="text-sm text-base-content/65">Loading API keys…</p>
+      } @else if (apiKeys().length === 0) {
+        <p class="text-sm text-base-content/65">No API keys created yet.</p>
+      } @else {
+        <ul class="divide-y divide-base-300 border-t border-base-300">
+          @for (item of apiKeys(); track item.id) {
+            <li class="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+              <div class="min-w-0">
+                <p class="font-medium">{{ item.name || 'Unnamed key' }}</p>
+                <p class="font-mono text-xs text-base-content/65">
+                  {{ item.start || item.prefix || 'dtk_' }}••••••••
+                </p>
+              </div>
+              <button
+                type="button"
+                class="d-btn d-btn-ghost d-btn-sm text-error"
+                [disabled]="keyBusy()"
+                (click)="revokeApiKey(item.id)"
+              >
+                Revoke
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  </section>
 </div>

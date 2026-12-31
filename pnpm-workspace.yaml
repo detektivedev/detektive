@@ -3,6 +3,9 @@ packages:
   - "apps/*"
   - "ee"
 
+overrides:
+  drizzle-orm: "^0.45.4"
+
 # Native build scripts are blocked by default; approve only what's needed.
 # esbuild backs tsx (server) and @angular/build (web); the rest are optional.
 allowBuilds:

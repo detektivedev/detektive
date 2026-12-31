@@ -2,16 +2,19 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
+import { Auth } from '../auth/auth';
 import { NAV_ITEMS } from './nav';
+import { WorkspaceSwitcher } from './workspace-switcher';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, WorkspaceSwitcher],
   templateUrl: './shell.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Shell {
   private readonly router = inject(Router);
+  protected readonly auth = inject(Auth);
 
   protected readonly navItems = NAV_ITEMS;
   protected readonly drawerOpen = signal(false);
@@ -39,5 +42,10 @@ export class Shell {
 
   protected closeDrawer(): void {
     this.drawerOpen.set(false);
+  }
+
+  protected async signOut(): Promise<void> {
+    await this.auth.signOut();
+    await this.router.navigateByUrl('/login');
   }
 }

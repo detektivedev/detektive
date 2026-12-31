@@ -1,0 +1,48 @@
+<div class="space-y-2 border-b border-base-300 px-4 py-3">
+  <div class="flex items-center justify-between gap-2">
+    <label for="workspace-select" class="text-base-content/60 text-xs font-medium">
+      Workspace
+    </label>
+    <button
+      type="button"
+      class="d-btn d-btn-ghost d-btn-xs"
+      [disabled]="orgBusy()"
+      (click)="toggleCreateOrg()"
+    >
+      {{ creatingOrg() ? 'Cancel' : '+ New' }}
+    </button>
+  </div>
+
+  <select
+    id="workspace-select"
+    class="d-select d-select-bordered d-select-sm w-full"
+    [disabled]="orgBusy()"
+    [value]="auth.activeOrganization()?.id ?? ''"
+    (change)="selectOrganization($event)"
+  >
+    <option value="">Personal workspace</option>
+    @for (org of auth.organizations(); track org.id) {
+      <option [value]="org.id">{{ org.name }}</option>
+    }
+  </select>
+
+  @if (creatingOrg()) {
+    <form class="space-y-2 pt-1" [formGroup]="orgForm" (ngSubmit)="createOrganization()">
+      <label for="new-workspace-name" class="sr-only">Workspace name</label>
+      <input
+        id="new-workspace-name"
+        type="text"
+        placeholder="Team or org name"
+        class="d-input d-input-bordered d-input-sm w-full"
+        formControlName="name"
+      />
+      <button type="submit" class="d-btn d-btn-neutral d-btn-xs w-full" [disabled]="orgBusy()">
+        Create workspace
+      </button>
+    </form>
+  }
+
+  @if (orgError(); as error) {
+    <p role="alert" class="text-xs text-error">{{ error }}</p>
+  }
+</div>

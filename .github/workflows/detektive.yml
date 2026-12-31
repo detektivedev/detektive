@@ -42,7 +42,7 @@ jobs:
         uses: ./
         with:
           provider: google
-          model: gemini-2.5-pro
+          model: gemini-4-neon
           mode: strict
         env:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}

@@ -33,6 +33,40 @@ export interface PartitionedFindings {
   skippedDuplicateCount: number;
 }
 
+export interface FormatInlineCommentOptions {
+  /**
+   * Whether the GitHub inline comment's line range matches the finding's full `line..endLine`
+   * span and can safely render a native GitHub `suggestion` block. Defaults to `true`.
+   */
+  allowSuggestion?: boolean;
+  /** 1-based starting line of the GitHub inline comment. Defaults to `finding.line`. */
+  commentStartLine?: number;
+  /**
+   * Inclusive number of lines covered by the GitHub inline comment (`1` for single-line,
+   * `endLine - startLine + 1` for multi-line). Defaults to the finding's line span.
+   */
+  commentLineSpan?: number;
+}
+
+export type ResolvedGitHubFix =
+  { kind: 'suggestion'; code: string } | { kind: 'fallback'; lang: 'diff' | ''; content: string };
+
+const OPENING_FENCE_RE = /^(`{3,}|~{3,})([a-zA-Z0-9_-]*)[ \t]*$/;
+const DIFF_HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?$/;
+const DIFF_META_PREFIXES = [
+  'index ',
+  'new file mode ',
+  'deleted file mode ',
+  'old mode ',
+  'new mode ',
+  'similarity index ',
+  'dissimilarity index ',
+  'rename from ',
+  'rename to ',
+  'copy from ',
+  'copy to ',
+] as const;
+
 export function isFailOnMode(value: string): value is FailOnMode {
   return (FAIL_ON_MODES as readonly string[]).includes(value);
 }
@@ -100,7 +134,366 @@ function severityLabel(severity: Severity): string {
   }
 }
 
-export function formatInlineCommentBody(finding: Finding): string {
+function normalizeRepoPath(rawPath: string): string {
+  return rawPath
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\/+/, '')
+    .replace(/^\/+/, '');
+}
+
+function parseDiffHeaderPath(rawPath: string, prefix: 'a/' | 'b/'): string {
+  const withoutTimestamp = rawPath.split('\t')[0]?.trim() ?? '';
+  const unquoted =
+    withoutTimestamp.startsWith('"') &&
+    withoutTimestamp.endsWith('"') &&
+    withoutTimestamp.length >= 2
+      ? withoutTimestamp.slice(1, -1)
+      : withoutTimestamp;
+  if (unquoted === '/dev/null') {
+    return '/dev/null';
+  }
+  const stripped = unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
+  return normalizeRepoPath(stripped);
+}
+
+function computeBacktickFence(content: string): string {
+  let maxRun = 0;
+  for (const match of content.matchAll(/`+/g)) {
+    if (match[0].length > maxRun) {
+      maxRun = match[0].length;
+    }
+  }
+  return '`'.repeat(Math.max(3, maxRun + 1));
+}
+
+function unwrapMarkdownFence(input: string): { lang: string; body: string } | null {
+  const lines = input.split('\n');
+  if (lines.length < 2) {
+    return null;
+  }
+  const firstLine = lines[0] ?? '';
+  const openMatch = OPENING_FENCE_RE.exec(firstLine);
+  if (!openMatch?.[1]) {
+    return null;
+  }
+  const fenceToken = openMatch[1];
+  const fenceChar = fenceToken[0] ?? '`';
+  const fenceLen = fenceToken.length;
+  const lang = (openMatch[2] ?? '').toLowerCase();
+  const closingRe = new RegExp(`^\\${fenceChar}{${fenceLen},}[ \\t]*$`);
+
+  const lastLine = lines[lines.length - 1] ?? '';
+  if (!closingRe.test(lastLine)) {
+    return null;
+  }
+
+  for (let i = 1; i < lines.length - 1; i += 1) {
+    if (closingRe.test(lines[i] ?? '')) {
+      return null;
+    }
+  }
+
+  return { lang, body: lines.slice(1, -1).join('\n') };
+}
+
+interface ParsedHunkEntry {
+  kind: 'context' | 'del' | 'add';
+  text: string;
+}
+
+function hasFileHeaderPair(lines: readonly string[]): boolean {
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    if ((lines[i] ?? '').startsWith('--- ') && (lines[i + 1] ?? '').startsWith('+++ ')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isHeaderlessDiffHunk(lines: readonly string[], explicitDiffFence: boolean): boolean {
+  let hasRemove = false;
+  let hasAdd = false;
+
+  for (const line of lines) {
+    if (line === '\\ No newline at end of file') {
+      continue;
+    }
+    if (line.startsWith('-')) {
+      if (!line.startsWith('--') || explicitDiffFence) {
+        hasRemove = true;
+      }
+      continue;
+    }
+    if (line.startsWith('+')) {
+      if (!line.startsWith('++') || explicitDiffFence) {
+        hasAdd = true;
+      }
+      continue;
+    }
+    if (line.startsWith(' ')) {
+      continue;
+    }
+    return false;
+  }
+
+  return explicitDiffFence ? hasRemove || hasAdd : hasRemove && hasAdd;
+}
+
+function extractSuggestionFromUnifiedDiff(
+  content: string,
+  opts: {
+    findingPath: string;
+    commentStartLine: number;
+    commentLineSpan: number;
+    explicitDiffFence: boolean;
+  },
+): { matched: true; code: string } | { matched: false; isDiff: boolean } {
+  const lines = content.split('\n');
+  const hasExplicitHeaders =
+    lines.some((l) => l.startsWith('diff --git ')) ||
+    lines.some((l) => DIFF_HUNK_HEADER_RE.test(l)) ||
+    hasFileHeaderPair(lines);
+
+  if (!hasExplicitHeaders && !isHeaderlessDiffHunk(lines, opts.explicitDiffFence)) {
+    return { matched: false, isDiff: false };
+  }
+
+  let diffGitCount = 0;
+  let fileHeaderCount = 0;
+  let hunkCount = 0;
+  let targetPath: string | undefined;
+  let hunkOldStart: number | undefined;
+  let inHunk = !hasExplicitHeaders;
+  const hunkLines: ParsedHunkEntry[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+
+    if (!inHunk) {
+      if (line.startsWith('diff --git ')) {
+        diffGitCount += 1;
+        if (diffGitCount > 1) {
+          return { matched: false, isDiff: true };
+        }
+        continue;
+      }
+      if (DIFF_META_PREFIXES.some((prefix) => line.startsWith(prefix))) {
+        continue;
+      }
+      if (line.startsWith('--- ')) {
+        fileHeaderCount += 1;
+        if (fileHeaderCount > 1) {
+          return { matched: false, isDiff: true };
+        }
+        continue;
+      }
+      if (line.startsWith('+++ ')) {
+        targetPath = parseDiffHeaderPath(line.slice(4), 'b/');
+        continue;
+      }
+      const hunkMatch = DIFF_HUNK_HEADER_RE.exec(line);
+      if (hunkMatch?.[1] !== undefined) {
+        hunkCount += 1;
+        if (hunkCount > 1) {
+          return { matched: false, isDiff: true };
+        }
+        hunkOldStart = Number.parseInt(hunkMatch[1], 10);
+        inHunk = true;
+        continue;
+      }
+      return { matched: false, isDiff: true };
+    }
+
+    if (
+      line.startsWith('diff --git ') ||
+      DIFF_HUNK_HEADER_RE.test(line) ||
+      (hasExplicitHeaders && line.startsWith('--- ') && (lines[i + 1] ?? '').startsWith('+++ '))
+    ) {
+      // Multi-file or multi-hunk unified diff cannot map to a single GitHub suggestion block.
+      return { matched: false, isDiff: true };
+    }
+    if (line === '\\ No newline at end of file') {
+      continue;
+    }
+    if (line.startsWith('+')) {
+      hunkLines.push({ kind: 'add', text: line.slice(1) });
+      continue;
+    }
+    if (line.startsWith('-')) {
+      hunkLines.push({ kind: 'del', text: line.slice(1) });
+      continue;
+    }
+    if (line.startsWith(' ')) {
+      hunkLines.push({ kind: 'context', text: line.slice(1) });
+      continue;
+    }
+    if (line === '' && hasExplicitHeaders) {
+      hunkLines.push({ kind: 'context', text: '' });
+      continue;
+    }
+    return { matched: false, isDiff: true };
+  }
+
+  if (
+    targetPath !== undefined &&
+    targetPath !== '/dev/null' &&
+    targetPath !== normalizeRepoPath(opts.findingPath)
+  ) {
+    return { matched: false, isDiff: true };
+  }
+
+  if (hunkLines.length === 0) {
+    return { matched: false, isDiff: true };
+  }
+
+  const commentEndLine = opts.commentStartLine + opts.commentLineSpan - 1;
+
+  if (hunkOldStart !== undefined) {
+    let curOld = hunkOldStart;
+    const annotated = hunkLines.map((entry) => {
+      if (entry.kind === 'context' || entry.kind === 'del') {
+        const oldLine = curOld;
+        curOld += 1;
+        return { ...entry, oldLine };
+      }
+      return { ...entry, oldLine: null };
+    });
+
+    let startIdx = 0;
+    while (startIdx < annotated.length) {
+      const entry = annotated[startIdx];
+      if (
+        entry?.kind === 'context' &&
+        entry.oldLine !== null &&
+        entry.oldLine < opts.commentStartLine
+      ) {
+        startIdx += 1;
+      } else {
+        break;
+      }
+    }
+
+    let endIdx = annotated.length;
+    while (endIdx > startIdx) {
+      const entry = annotated[endIdx - 1];
+      if (entry?.kind === 'context' && entry.oldLine !== null && entry.oldLine > commentEndLine) {
+        endIdx -= 1;
+      } else {
+        break;
+      }
+    }
+
+    const sliced = annotated.slice(startIdx, endIdx);
+    const oldLines = sliced
+      .map((entry) => entry.oldLine)
+      .filter((lineNo): lineNo is number => lineNo !== null);
+
+    if (
+      oldLines.length === 0 ||
+      oldLines[0] !== opts.commentStartLine ||
+      oldLines[oldLines.length - 1] !== commentEndLine
+    ) {
+      return { matched: false, isDiff: true };
+    }
+
+    const code = sliced
+      .filter((entry) => entry.kind === 'context' || entry.kind === 'add')
+      .map((entry) => entry.text)
+      .join('\n');
+    return { matched: true, code };
+  }
+
+  // Headerless diff hunk: align original line count against the commented line span.
+  let slice = hunkLines;
+  let oldCount = slice.filter((entry) => entry.kind === 'context' || entry.kind === 'del').length;
+
+  if (oldCount > opts.commentLineSpan) {
+    let startIdx = 0;
+    while (startIdx < slice.length && slice[startIdx]?.kind === 'context') {
+      startIdx += 1;
+    }
+    let endIdx = slice.length;
+    while (endIdx > startIdx && slice[endIdx - 1]?.kind === 'context') {
+      endIdx -= 1;
+    }
+    slice = slice.slice(startIdx, endIdx);
+    oldCount = slice.filter((entry) => entry.kind === 'context' || entry.kind === 'del').length;
+  }
+
+  if (oldCount !== opts.commentLineSpan) {
+    return { matched: false, isDiff: true };
+  }
+
+  const code = slice
+    .filter((entry) => entry.kind === 'context' || entry.kind === 'add')
+    .map((entry) => entry.text)
+    .join('\n');
+  return { matched: true, code };
+}
+
+/**
+ * Resolves a finding's `fix.diff` into either a native GitHub `suggestion` block
+ * (which renders GitHub's "Commit suggestion" button) or a safe fallback code/diff block
+ * when the fix cannot be cleanly applied to the commented line range.
+ */
+export function resolveGitHubFixRender(
+  finding: Finding,
+  options?: FormatInlineCommentOptions,
+): ResolvedGitHubFix | null {
+  if (!finding.fix) {
+    return null;
+  }
+
+  const allowSuggestion = options?.allowSuggestion ?? true;
+  const commentStartLine = options?.commentStartLine ?? finding.line;
+  const defaultSpan =
+    finding.endLine !== undefined && finding.endLine > finding.line
+      ? finding.endLine - finding.line + 1
+      : 1;
+  const commentLineSpan = options?.commentLineSpan ?? defaultSpan;
+
+  const normalized = finding.fix.diff.replace(/\r\n/g, '\n').replace(/\n+$/, '');
+  const unwrapped = unwrapMarkdownFence(normalized);
+  const body = unwrapped ? unwrapped.body : normalized;
+  const explicitSuggestionFence = unwrapped?.lang === 'suggestion';
+  const explicitDiffFence = unwrapped?.lang === 'diff' || unwrapped?.lang === 'patch';
+
+  if (!allowSuggestion) {
+    const diffProbe = extractSuggestionFromUnifiedDiff(body, {
+      findingPath: finding.path,
+      commentStartLine,
+      commentLineSpan,
+      explicitDiffFence,
+    });
+    const isDiff = explicitDiffFence || diffProbe.matched || diffProbe.isDiff;
+    return { kind: 'fallback', lang: isDiff ? 'diff' : '', content: body };
+  }
+
+  if (explicitSuggestionFence) {
+    return { kind: 'suggestion', code: body };
+  }
+
+  const diffAttempt = extractSuggestionFromUnifiedDiff(body, {
+    findingPath: finding.path,
+    commentStartLine,
+    commentLineSpan,
+    explicitDiffFence,
+  });
+  if (diffAttempt.matched) {
+    return { kind: 'suggestion', code: diffAttempt.code };
+  }
+  if (diffAttempt.isDiff) {
+    return { kind: 'fallback', lang: 'diff', content: body };
+  }
+
+  return { kind: 'suggestion', code: body };
+}
+
+export function formatInlineCommentBody(
+  finding: Finding,
+  options?: FormatInlineCommentOptions,
+): string {
   const lines: string[] = [
     `${severityLabel(finding.severity)} \`${finding.rule}\` *(confidence ${finding.confidence.toFixed(2)})*`,
     '',
@@ -111,15 +504,28 @@ export function formatInlineCommentBody(finding: Finding): string {
     lines.push('', finding.rationale);
   }
 
-  if (finding.fix) {
-    const verifiedNote = finding.fix.verified ? ' (verified)' : '';
+  const resolvedFix = resolveGitHubFixRender(finding, options);
+  if (resolvedFix?.kind === 'suggestion') {
+    const fence = computeBacktickFence(resolvedFix.code);
+    if (finding.fix?.verified) {
+      lines.push('', '**Suggested fix** *(verified)*:');
+    }
+    lines.push(
+      '',
+      `${fence}suggestion`,
+      ...(resolvedFix.code.length > 0 ? [resolvedFix.code] : []),
+      fence,
+    );
+  } else if (resolvedFix?.kind === 'fallback') {
+    const verifiedNote = finding.fix?.verified ? ' (verified)' : '';
+    const fence = computeBacktickFence(resolvedFix.content);
     lines.push(
       '',
       `<details><summary>Suggested fix${verifiedNote}</summary>`,
       '',
-      '```diff',
-      finding.fix.diff.trimEnd(),
-      '```',
+      `${fence}${resolvedFix.lang}`,
+      resolvedFix.content,
+      fence,
       '</details>',
     );
   }
@@ -160,11 +566,9 @@ export function partitionReviewFindings(
     }
 
     const endLine = finding.endLine;
+    const isMultiLineFinding = endLine !== undefined && endLine > finding.line;
     const canSpanMultiLine =
-      endLine !== undefined &&
-      endLine > finding.line &&
-      matchingHunk.lines.has(endLine) &&
-      endLine - finding.line <= 50;
+      isMultiLineFinding && matchingHunk.lines.has(endLine) && endLine - finding.line <= 50;
 
     if (canSpanMultiLine) {
       inlineComments.push({
@@ -173,14 +577,24 @@ export function partitionReviewFindings(
         start_side: 'RIGHT',
         line: endLine,
         side: 'RIGHT',
-        body: formatInlineCommentBody(finding),
+        body: formatInlineCommentBody(finding, {
+          allowSuggestion: true,
+          commentStartLine: finding.line,
+          commentLineSpan: endLine - finding.line + 1,
+        }),
       });
     } else {
       inlineComments.push({
         path: finding.path,
         line: finding.line,
         side: 'RIGHT',
-        body: formatInlineCommentBody(finding),
+        body: formatInlineCommentBody(finding, {
+          // If a multi-line finding had to be downgraded to a single line, applying its
+          // multi-line replacement as a single-line GitHub suggestion would duplicate lines.
+          allowSuggestion: !isMultiLineFinding,
+          commentStartLine: finding.line,
+          commentLineSpan: 1,
+        }),
       });
     }
   }

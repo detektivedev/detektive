@@ -59,6 +59,15 @@ function normalizeWhitespace(line: string): string {
   return line.replace(/\s+/g, ' ').trim();
 }
 
+function normalizeFixDiff(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const normalized = raw.replace(/\r\n/g, '\n').replace(/\n+$/, '');
+  if (normalized.trim().length === 0 || normalized.length > 131_072) {
+    return undefined;
+  }
+  return normalized;
+}
+
 function snapCodeQuoteToLines(
   fileLines: readonly string[],
   codeQuote: string,
@@ -334,7 +343,7 @@ export async function postProcessCandidates(
       rationale: candidate.rationale?.trim().slice(0, 8192),
       confidence: Math.min(1, Math.max(0, candidate.confidence)),
       fingerprint,
-      fixDiff: candidate.fixDiff?.trim(),
+      fixDiff: normalizeFixDiff(candidate.fixDiff),
       suppressed: suppressedReason !== undefined,
       suppressedReason,
     });

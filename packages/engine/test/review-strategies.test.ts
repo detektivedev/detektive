@@ -150,6 +150,7 @@ void describe('core runReviewEngine (Dual-Seat + Second-Look + 3-State Verifier)
         message: 'verifyToken unconditionally returns true and bypasses authentication.',
         rationale: 'The `|| true` short-circuits authentication and `token!` throws on undefined.',
         confidence: 0.91,
+        fixDiff: '  return Boolean(token?.startsWith("valid_"));\n',
       };
 
       const { harness, calls } = createMockHarness(sampleCandidate, { verdict: 'confirmed' });
@@ -170,6 +171,9 @@ void describe('core runReviewEngine (Dual-Seat + Second-Look + 3-State Verifier)
       assert.ok(first);
       assert.equal(first.path, 'auth.ts');
       assert.equal(first.line, 3);
+      assert.ok(first.fix);
+      assert.equal(first.fix.diff, '  return Boolean(token?.startsWith("valid_"));');
+      assert.equal(first.fix.verified, false);
       assert.ok(output.usage.totalTokens > 0);
 
       const rb = toReviewBenchOutput(output.result, {

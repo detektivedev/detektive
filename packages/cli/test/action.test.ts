@@ -11,6 +11,7 @@ import { parseGitHubContext, validateSafeGitRef } from '../dist/github/context.j
 import {
   buildDiffLineIndex,
   extractPostedFingerprints,
+  formatInlineCommentBody,
   partitionReviewFindings,
   shouldFailBuild,
 } from '../dist/github/format.js';
@@ -150,6 +151,180 @@ void describe('@detektive/cli GitHub Action helpers', () => {
     assert.equal(shouldFailBuild([sec], 'security'), true);
     assert.equal(shouldFailBuild([nit], 'any'), true);
   });
+
+  void it('formats suggested fixes as native GitHub commit suggestion blocks with indentation preserved', () => {
+    const finding = makeFinding({
+      id: 'f_sug',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: "  const sql = db.prepare(prefix + '?');\n",
+        verified: false,
+      },
+    });
+
+    const body = formatInlineCommentBody(finding);
+    assert.ok(
+      body.includes("\n```suggestion\n  const sql = db.prepare(prefix + '?');\n```\n"),
+      `Expected native GitHub suggestion block, got:\n${body}`,
+    );
+    assert.equal(body.includes('<details>'), false);
+    assert.equal(body.includes('```diff'), false);
+
+    const verifiedFinding = makeFinding({
+      id: 'f_sug_verified',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: "  const sql = db.prepare(prefix + '?');",
+        verified: true,
+        verification: { command: 'pnpm test', passed: true },
+      },
+    });
+    const verifiedBody = formatInlineCommentBody(verifiedFinding);
+    assert.ok(verifiedBody.includes('**Suggested fix** *(verified)*:'));
+    assert.ok(
+      verifiedBody.includes("\n```suggestion\n  const sql = db.prepare(prefix + '?');\n```\n"),
+    );
+  });
+
+  void it('converts single-hunk unified diffs and fenced patches into GitHub suggestion blocks', () => {
+    // 1. Headerless diff hunk replacing 1 line
+    const headerless = makeFinding({
+      id: 'f_diff_1',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: [
+          '-  const sql = prefix + userInput;',
+          "+  const sql = db.prepare(prefix + '?');",
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(
+      formatInlineCommentBody(headerless).includes(
+        "\n```suggestion\n  const sql = db.prepare(prefix + '?');\n```\n",
+      ),
+    );
+
+    // 2. Full unified diff with --- / +++ / @@ and surrounding context lines
+    const withContext = makeFinding({
+      id: 'f_diff_2',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: [
+          '--- a/src/db.ts',
+          '+++ b/src/db.ts',
+          '@@ -8,3 +8,3 @@',
+          '   const prefix = "SELECT * FROM users WHERE name = ";',
+          '-  const sql = prefix + userInput;',
+          "+  const sql = db.prepare(prefix + '?');",
+          '   const rows = db.exec(sql);',
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(
+      formatInlineCommentBody(withContext).includes(
+        "\n```suggestion\n  const sql = db.prepare(prefix + '?');\n```\n",
+      ),
+    );
+
+    // 3. Fenced suggestion / code block is unwrapped cleanly without nesting
+    const fenced = makeFinding({
+      id: 'f_diff_3',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: ['```ts', "  const sql = db.prepare(prefix + '?');", '```'].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(
+      formatInlineCommentBody(fenced).includes(
+        "\n```suggestion\n  const sql = db.prepare(prefix + '?');\n```\n",
+      ),
+    );
+
+    // 4. Replacement code containing triple backticks widens the outer suggestion fence
+    const nestedTicks = makeFinding({
+      id: 'f_diff_4',
+      path: 'src/docs.ts',
+      line: 4,
+      fix: {
+        diff: "  const sample = '```ts\\nconst x = 1;\\n```';",
+        verified: false,
+      },
+    });
+    assert.ok(
+      formatInlineCommentBody(nestedTicks).includes(
+        "\n````suggestion\n  const sample = '```ts\\nconst x = 1;\\n```';\n````\n",
+      ),
+    );
+
+    // 5. Pure deletion diff renders an empty GitHub suggestion block
+    const deletion = makeFinding({
+      id: 'f_diff_5',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: ['@@ -9,1 +9,0 @@', '-  console.log(userInput);'].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(formatInlineCommentBody(deletion).includes('\n```suggestion\n```\n'));
+  });
+
+  void it('falls back safely when a fix cannot map cleanly to the commented GitHub line range', () => {
+    // 1. Multi-hunk unified diff cannot be expressed as one suggestion block
+    const multiHunk = makeFinding({
+      id: 'f_multi_hunk',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: [
+          '--- a/src/db.ts',
+          '+++ b/src/db.ts',
+          '@@ -2,1 +2,1 @@',
+          '-import a from "a";',
+          '+import a from "b";',
+          '@@ -9,1 +9,1 @@',
+          '-  const sql = prefix + userInput;',
+          "+  const sql = db.prepare(prefix + '?');",
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    const multiHunkBody = formatInlineCommentBody(multiHunk);
+    assert.equal(multiHunkBody.includes('```suggestion'), false);
+    assert.ok(multiHunkBody.includes('<details><summary>Suggested fix</summary>'));
+    assert.ok(multiHunkBody.includes('```diff\n'));
+
+    // 2. Multi-line finding whose endLine extends outside the PR diff hunk is downgraded to a
+    //    single-line comment and must not emit a suggestion block that would duplicate lines.
+    const diffFiles = makeSampleDiffFiles();
+    const index = buildDiffLineIndex(diffFiles);
+    const truncatedMulti = makeFinding({
+      id: 'f_trunc',
+      path: 'src/db.ts',
+      line: 9,
+      endLine: 30,
+      fix: {
+        diff: '  const sql = safe();\n  return db.exec(sql);',
+        verified: false,
+      },
+    });
+    const partitioned = partitionReviewFindings([truncatedMulti], index, new Set());
+    assert.equal(partitioned.inlineComments.length, 1);
+    const comment = partitioned.inlineComments[0];
+    assert.ok(comment);
+    assert.equal(comment.start_line, undefined);
+    assert.equal(comment.line, 9);
+    assert.equal(comment.body.includes('```suggestion'), false);
+    assert.ok(comment.body.includes('<details><summary>Suggested fix</summary>'));
+  });
 });
 
 void describe('@detektive/cli runGitHubAction end-to-end flow', () => {
@@ -225,6 +400,10 @@ void describe('@detektive/cli runGitHubAction end-to-end flow', () => {
         path: 'src/db.ts',
         line: 9,
         severity: 'security',
+        fix: {
+          diff: "  const sql = db.prepare(prefix + '?');",
+          verified: false,
+        },
       });
       const backendMutedFinding = makeFinding({
         id: 'f_muted',
@@ -382,6 +561,12 @@ void describe('@detektive/cli runGitHubAction end-to-end flow', () => {
       assert.equal(postedComment.path, 'src/db.ts');
       assert.equal(postedComment.line, 9);
       assert.match(postedComment.body, new RegExp(newSecFinding.fingerprint));
+      assert.ok(
+        postedComment.body.includes(
+          "\n```suggestion\n  const sql = db.prepare(prefix + '?');\n```\n",
+        ),
+        `Expected posted PR comment to contain native GitHub suggestion block, got:\n${postedComment.body}`,
+      );
 
       const lookupReq = recordedRequests.find((r) => r.url.endsWith('/v1/suppressions/lookup'));
       assert.ok(lookupReq);

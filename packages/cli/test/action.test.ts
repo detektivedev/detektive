@@ -275,6 +275,101 @@ void describe('@detektive/cli GitHub Action helpers', () => {
       },
     });
     assert.ok(formatInlineCommentBody(deletion).includes('\n```suggestion\n```\n'));
+
+    // 6. Explicitly fenced ```diff and ```patch blocks convert cleanly when aligned
+    const fencedDiff = makeFinding({
+      id: 'f_diff_6',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: [
+          '```diff src/db.ts',
+          '-  const sql = prefix + userInput;',
+          "+  const sql = db.prepare(prefix + '?');",
+          '```',
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(
+      formatInlineCommentBody(fencedDiff).includes(
+        "\n```suggestion\n  const sql = db.prepare(prefix + '?');\n```\n",
+      ),
+    );
+
+    const fencedPatch = makeFinding({
+      id: 'f_diff_7',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: ['```patch', '-  console.log(userInput);', '```'].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(formatInlineCommentBody(fencedPatch).includes('\n```suggestion\n```\n'));
+
+    // 7. Headerless diff with blank context line ('') converts cleanly
+    const headerlessBlankContext = makeFinding({
+      id: 'f_diff_8',
+      path: 'src/db.ts',
+      line: 9,
+      endLine: 11,
+      fix: {
+        diff: [
+          '   const a = 1;',
+          '',
+          '-  const sql = prefix + userInput;',
+          "+  const sql = db.prepare(prefix + '?');",
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(
+      formatInlineCommentBody(headerlessBlankContext).includes(
+        "\n```suggestion\n  const a = 1;\n\n  const sql = db.prepare(prefix + '?');\n```\n",
+      ),
+    );
+
+    // 8. Fenced blocks with language symbols (c++, c#) or trailing metadata unwrap cleanly
+    const cppFenced = makeFinding({
+      id: 'f_diff_9',
+      path: 'src/query.cpp',
+      line: 9,
+      fix: {
+        diff: ['```c++ src/query.cpp', '  auto stmt = db.prepare(query);', '```'].join('\n'),
+        verified: false,
+      },
+    });
+    assert.ok(
+      formatInlineCommentBody(cppFenced).includes(
+        '\n```suggestion\n  auto stmt = db.prepare(query);\n```\n',
+      ),
+    );
+
+    // 9. Multi-line inline comment (canSpanMultiLine === true) emits a multi-line suggestion block
+    const diffFiles = makeSampleDiffFiles();
+    const index = buildDiffLineIndex(diffFiles);
+    const multiLineInline = makeFinding({
+      id: 'f_multi_ok',
+      path: 'src/db.ts',
+      line: 9,
+      endLine: 10,
+      fix: {
+        diff: "  const stmt = db.prepare(prefix + '?');\n  const rows = stmt.all(userInput);",
+        verified: false,
+      },
+    });
+    const partitionedMulti = partitionReviewFindings([multiLineInline], index, new Set());
+    assert.equal(partitionedMulti.inlineComments.length, 1);
+    const multiComment = partitionedMulti.inlineComments[0];
+    assert.ok(multiComment);
+    assert.equal(multiComment.start_line, 9);
+    assert.equal(multiComment.line, 10);
+    assert.ok(
+      multiComment.body.includes(
+        "\n```suggestion\n  const stmt = db.prepare(prefix + '?');\n  const rows = stmt.all(userInput);\n```\n",
+      ),
+    );
   });
 
   void it('falls back safely when a fix cannot map cleanly to the commented GitHub line range', () => {
@@ -302,7 +397,134 @@ void describe('@detektive/cli GitHub Action helpers', () => {
     assert.ok(multiHunkBody.includes('<details><summary>Suggested fix</summary>'));
     assert.ok(multiHunkBody.includes('```diff\n'));
 
-    // 2. Multi-line finding whose endLine extends outside the PR diff hunk is downgraded to a
+    // 2. Unified diff targeting a different file falls back to diff
+    const otherFileDiff = makeFinding({
+      id: 'f_other_file',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: [
+          '--- a/src/other.ts',
+          '+++ b/src/other.ts',
+          '@@ -9,1 +9,1 @@',
+          '-  const sql = prefix + userInput;',
+          "+  const sql = db.prepare(prefix + '?');",
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    const otherFileBody = formatInlineCommentBody(otherFileDiff);
+    assert.equal(otherFileBody.includes('```suggestion'), false);
+    assert.ok(otherFileBody.includes('```diff\n'));
+
+    // 3. File-deletion unified diff (+++ /dev/null) falls back to diff instead of deleting lines
+    const fileDeletionDiff = makeFinding({
+      id: 'f_del_file',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: [
+          '--- a/src/other.ts',
+          '+++ /dev/null',
+          '@@ -9,1 +0,0 @@',
+          '-  const sql = prefix + userInput;',
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    const fileDeletionBody = formatInlineCommentBody(fileDeletionDiff);
+    assert.equal(fileDeletionBody.includes('```suggestion'), false);
+    assert.ok(fileDeletionBody.includes('```diff\n'));
+
+    // 4. Unified diff whose @@ hunk range does not match the commented line span falls back
+    const misalignedHunk = makeFinding({
+      id: 'f_misaligned',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: [
+          '--- a/src/db.ts',
+          '+++ b/src/db.ts',
+          '@@ -9,2 +9,2 @@',
+          '-  const sql = prefix + userInput;',
+          '-  const rows = db.exec(sql);',
+          "+  const rows = db.exec(prefix + '?', [userInput]);",
+        ].join('\n'),
+        verified: false,
+      },
+    });
+    const misalignedBody = formatInlineCommentBody(misalignedHunk);
+    assert.equal(misalignedBody.includes('```suggestion'), false);
+    assert.ok(misalignedBody.includes('```diff\n'));
+
+    // 5. Explicitly fenced ```diff with unparseable content falls back to diff, never raw suggestion
+    const badFencedDiff = makeFinding({
+      id: 'f_bad_fenced_diff',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: ['```diff', 'Unprefixed note line', '-  old();', '+  new();', '```'].join('\n'),
+        verified: false,
+      },
+    });
+    const badFencedBody = formatInlineCommentBody(badFencedDiff);
+    assert.equal(badFencedBody.includes('```suggestion'), false);
+    assert.ok(badFencedBody.includes('```diff\n'));
+
+    // 6. Multi-block fenced markdown fix falls back safely instead of committing raw fences
+    const multiBlock = makeFinding({
+      id: 'f_multi_block',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: ['```ts', '  const a = 1;', '```', '', '```ts', '  const b = 2;', '```'].join('\n'),
+        verified: false,
+      },
+    });
+    const multiBlockBody = formatInlineCommentBody(multiBlock);
+    assert.equal(multiBlockBody.includes('suggestion'), false);
+    assert.ok(multiBlockBody.includes('<details><summary>Suggested fix</summary>'));
+
+    // 7. Empty non-suggestion fence or whitespace-only fix is omitted instead of deleting lines
+    const emptyFence = makeFinding({
+      id: 'f_empty_fence',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: '```ts\n```',
+        verified: false,
+      },
+    });
+    const emptyFenceBody = formatInlineCommentBody(emptyFence);
+    assert.equal(emptyFenceBody.includes('```suggestion'), false);
+    assert.equal(emptyFenceBody.includes('<details>'), false);
+
+    const newlineOnly = makeFinding({
+      id: 'f_newline_only',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: '\n\n',
+        verified: false,
+      },
+    });
+    const newlineOnlyBody = formatInlineCommentBody(newlineOnly);
+    assert.equal(newlineOnlyBody.includes('```suggestion'), false);
+    assert.equal(newlineOnlyBody.includes('<details>'), false);
+
+    // Explicit empty ```suggestion``` fence still renders an empty GitHub suggestion block
+    const explicitEmptySuggestion = makeFinding({
+      id: 'f_explicit_empty_sug',
+      path: 'src/db.ts',
+      line: 9,
+      fix: {
+        diff: '```suggestion\n```',
+        verified: false,
+      },
+    });
+    assert.ok(formatInlineCommentBody(explicitEmptySuggestion).includes('\n```suggestion\n```\n'));
+
+    // 8. Multi-line finding whose endLine extends outside the PR diff hunk is downgraded to a
     //    single-line comment and must not emit a suggestion block that would duplicate lines.
     const diffFiles = makeSampleDiffFiles();
     const index = buildDiffLineIndex(diffFiles);

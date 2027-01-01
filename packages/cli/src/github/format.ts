@@ -51,7 +51,7 @@ export interface FormatInlineCommentOptions {
 export type ResolvedGitHubFix =
   { kind: 'suggestion'; code: string } | { kind: 'fallback'; lang: 'diff' | ''; content: string };
 
-const OPENING_FENCE_RE = /^(`{3,}|~{3,})([a-zA-Z0-9_-]*)[ \t]*$/;
+const OPENING_FENCE_RE = /^(`{3,}|~{3,})([^\s`]*)(?:[ \t][^`]*)?$/;
 const DIFF_HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?$/;
 const DIFF_META_PREFIXES = [
   'index ',
@@ -167,15 +167,18 @@ function computeBacktickFence(content: string): string {
   return '`'.repeat(Math.max(3, maxRun + 1));
 }
 
-function unwrapMarkdownFence(input: string): { lang: string; body: string } | null {
+type UnwrapFenceResult =
+  { kind: 'none' } | { kind: 'single'; lang: string; body: string } | { kind: 'multi-block' };
+
+function unwrapMarkdownFence(input: string): UnwrapFenceResult {
   const lines = input.split('\n');
   if (lines.length < 2) {
-    return null;
+    return { kind: 'none' };
   }
   const firstLine = lines[0] ?? '';
   const openMatch = OPENING_FENCE_RE.exec(firstLine);
   if (!openMatch?.[1]) {
-    return null;
+    return { kind: 'none' };
   }
   const fenceToken = openMatch[1];
   const fenceChar = fenceToken[0] ?? '`';
@@ -183,18 +186,18 @@ function unwrapMarkdownFence(input: string): { lang: string; body: string } | nu
   const lang = (openMatch[2] ?? '').toLowerCase();
   const closingRe = new RegExp(`^\\${fenceChar}{${fenceLen},}[ \\t]*$`);
 
-  const lastLine = lines[lines.length - 1] ?? '';
-  if (!closingRe.test(lastLine)) {
-    return null;
-  }
-
   for (let i = 1; i < lines.length - 1; i += 1) {
     if (closingRe.test(lines[i] ?? '')) {
-      return null;
+      return { kind: 'multi-block' };
     }
   }
 
-  return { lang, body: lines.slice(1, -1).join('\n') };
+  const lastLine = lines[lines.length - 1] ?? '';
+  if (!closingRe.test(lastLine)) {
+    return { kind: 'none' };
+  }
+
+  return { kind: 'single', lang, body: lines.slice(1, -1).join('\n') };
 }
 
 interface ParsedHunkEntry {
@@ -231,7 +234,7 @@ function isHeaderlessDiffHunk(lines: readonly string[], explicitDiffFence: boole
       }
       continue;
     }
-    if (line.startsWith(' ')) {
+    if (line.startsWith(' ') || line === '') {
       continue;
     }
     return false;
@@ -261,7 +264,6 @@ function extractSuggestionFromUnifiedDiff(
 
   let diffGitCount = 0;
   let fileHeaderCount = 0;
-  let hunkCount = 0;
   let targetPath: string | undefined;
   let hunkOldStart: number | undefined;
   let inHunk = !hasExplicitHeaders;
@@ -294,10 +296,6 @@ function extractSuggestionFromUnifiedDiff(
       }
       const hunkMatch = DIFF_HUNK_HEADER_RE.exec(line);
       if (hunkMatch?.[1] !== undefined) {
-        hunkCount += 1;
-        if (hunkCount > 1) {
-          return { matched: false, isDiff: true };
-        }
         hunkOldStart = Number.parseInt(hunkMatch[1], 10);
         inHunk = true;
         continue;
@@ -328,18 +326,14 @@ function extractSuggestionFromUnifiedDiff(
       hunkLines.push({ kind: 'context', text: line.slice(1) });
       continue;
     }
-    if (line === '' && hasExplicitHeaders) {
+    if (line === '') {
       hunkLines.push({ kind: 'context', text: '' });
       continue;
     }
     return { matched: false, isDiff: true };
   }
 
-  if (
-    targetPath !== undefined &&
-    targetPath !== '/dev/null' &&
-    targetPath !== normalizeRepoPath(opts.findingPath)
-  ) {
+  if (targetPath !== undefined && targetPath !== normalizeRepoPath(opts.findingPath)) {
     return { matched: false, isDiff: true };
   }
 
@@ -455,9 +449,18 @@ export function resolveGitHubFixRender(
 
   const normalized = finding.fix.diff.replace(/\r\n/g, '\n').replace(/\n+$/, '');
   const unwrapped = unwrapMarkdownFence(normalized);
-  const body = unwrapped ? unwrapped.body : normalized;
-  const explicitSuggestionFence = unwrapped?.lang === 'suggestion';
-  const explicitDiffFence = unwrapped?.lang === 'diff' || unwrapped?.lang === 'patch';
+  if (unwrapped.kind === 'multi-block') {
+    return { kind: 'fallback', lang: '', content: normalized };
+  }
+
+  const body = unwrapped.kind === 'single' ? unwrapped.body : normalized;
+  const explicitSuggestionFence = unwrapped.kind === 'single' && unwrapped.lang === 'suggestion';
+  const explicitDiffFence =
+    unwrapped.kind === 'single' && (unwrapped.lang === 'diff' || unwrapped.lang === 'patch');
+
+  if (!explicitSuggestionFence && body.trim().length === 0) {
+    return null;
+  }
 
   if (!allowSuggestion) {
     const diffProbe = extractSuggestionFromUnifiedDiff(body, {
@@ -483,7 +486,7 @@ export function resolveGitHubFixRender(
   if (diffAttempt.matched) {
     return { kind: 'suggestion', code: diffAttempt.code };
   }
-  if (diffAttempt.isDiff) {
+  if (diffAttempt.isDiff || explicitDiffFence) {
     return { kind: 'fallback', lang: 'diff', content: body };
   }
 

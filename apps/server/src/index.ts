@@ -4,6 +4,7 @@ import { createAuth, getAuthCapabilities } from './auth.js';
 import { loadServerConfig } from './config.js';
 import { createPostgresDb } from './db/index.js';
 import { runPostgresMigrations } from './db/migrate.js';
+import { createGitHubOidcVerifier } from './github/oidc.js';
 
 async function main(): Promise<void> {
   const config = loadServerConfig();
@@ -18,9 +19,14 @@ async function main(): Promise<void> {
     ...(config.github ? { github: config.github } : {}),
   });
 
+  const oidcVerifier = createGitHubOidcVerifier({
+    expectedAudience: config.oidcAudience,
+  });
+
   const app = createApp({
     auth,
     db: postgres.db,
+    oidcVerifier,
     ...(config.githubApp ? { githubApp: config.githubApp } : {}),
     trustedOrigins: config.trustedOrigins,
     capabilities: getAuthCapabilities(config),

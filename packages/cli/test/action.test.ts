@@ -14,6 +14,7 @@ import {
   partitionReviewFindings,
   shouldFailBuild,
 } from '../dist/github/format.js';
+import { requestGitHubOidcToken } from '../dist/github/oidc.js';
 
 function makeFinding(
   overrides: Partial<Finding> & { id: string; path: string; line: number },
@@ -406,6 +407,154 @@ void describe('@detektive/cli runGitHubAction end-to-end flow', () => {
       assert.match(summaryText, /security\/sql-injection/);
     } finally {
       process.exitCode = prevExitCode;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  void it('authenticates to Detektive backend with GitHub Actions OIDC when useOidc=true and no DETEKTIVE_TOKEN is set', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'detektive-action-oidc-'));
+    try {
+      const eventPath = join(dir, 'event.json');
+      writeFileSync(
+        eventPath,
+        JSON.stringify({
+          pull_request: {
+            number: 21,
+            draft: false,
+            base: { sha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', ref: 'main' },
+            head: { sha: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ref: 'feat/oidc' },
+          },
+        }),
+        'utf8',
+      );
+
+      // Direct unit check on missing OIDC env vars.
+      await assert.rejects(
+        () => requestGitHubOidcToken({ audience: 'https://api.detektive.dev', env: {} }),
+        /id-token: write/,
+      );
+
+      const seenAuthHeaders = new Map<string, string | null>();
+      let oidcRequestUrl = '';
+      const mockFetch: typeof fetch = (input, init) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = new Headers(init?.headers);
+
+        if (url.startsWith('https://vstoken.actions.githubusercontent.com/oidc')) {
+          oidcRequestUrl = url;
+          assert.equal(headers.get('authorization'), 'Bearer actions_req_token');
+          return Promise.resolve(
+            new Response(JSON.stringify({ value: 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJnaCJ9.sig' }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url.endsWith('/v1/suppressions/lookup')) {
+          seenAuthHeaders.set('lookup', headers.get('authorization'));
+          return Promise.resolve(
+            new Response(JSON.stringify({ suppressed: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url.endsWith('/v1/reviews')) {
+          seenAuthHeaders.set('reviews', headers.get('authorization'));
+          return Promise.resolve(
+            new Response(JSON.stringify({ received: true, findings: 1 }), {
+              status: 201,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (
+          url.includes('/pulls/21/comments') ||
+          (url.includes('/pulls/21/reviews') && (init?.method ?? 'GET') === 'GET')
+        ) {
+          return Promise.resolve(
+            new Response(JSON.stringify([]), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url.includes('/pulls/21/reviews') && init?.method === 'POST') {
+          return Promise.resolve(
+            new Response(JSON.stringify({ id: 9002 }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        return Promise.resolve(new Response('Not Found', { status: 404 }));
+      };
+
+      const finding = makeFinding({ id: 'f_oidc', path: 'src/db.ts', line: 9 });
+      const outcome = await runGitHubAction(
+        {
+          cwd: dir,
+          provider: 'custom',
+          model: 'test-model',
+          baseUrl: 'http://localhost:11434/v1',
+          useOidc: true,
+        },
+        {
+          env: {
+            GITHUB_EVENT_PATH: eventPath,
+            GITHUB_REPOSITORY: 'detektivedev/detektive',
+            GITHUB_TOKEN: 'ghs_test_token',
+            DETEKTIVE_URL: 'https://api.detektive.dev/',
+            ACTIONS_ID_TOKEN_REQUEST_URL:
+              'https://vstoken.actions.githubusercontent.com/oidc?version=2',
+            ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'actions_req_token',
+          },
+          fetchImpl: mockFetch,
+          ensureRefsImpl: () => Promise.resolve(),
+          collectDiffFilesImpl: () => Promise.resolve(makeSampleDiffFiles()),
+          runEngine: () =>
+            Promise.resolve({
+              result: {
+                schemaVersion: SCHEMA_VERSION,
+                repo: 'detektivedev/detektive',
+                pr: 21,
+                commit: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                baseCommit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                createdAt: '2026-12-31T00:00:00.000Z',
+                findings: [finding],
+                metrics: { posted: 1, suppressed: 0, budget: 10, confidenceFloor: 0.7 },
+              },
+              candidatesGenerated: 1,
+              candidatesKeptByVerifier: 1,
+              sliceCount: 1,
+              omittedFilesCount: 0,
+              usage: {
+                inputTokens: 10,
+                outputTokens: 10,
+                totalTokens: 20,
+                llmCalls: 1,
+                toolCalls: 0,
+              },
+              durationMs: 250,
+            }),
+        },
+      );
+
+      assert.equal(outcome.postedNew, 1);
+      assert.equal(
+        new URL(oidcRequestUrl).searchParams.get('audience'),
+        'https://api.detektive.dev',
+      );
+      assert.equal(
+        seenAuthHeaders.get('lookup'),
+        'Bearer eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJnaCJ9.sig',
+      );
+      assert.equal(
+        seenAuthHeaders.get('reviews'),
+        'Bearer eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJnaCJ9.sig',
+      );
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

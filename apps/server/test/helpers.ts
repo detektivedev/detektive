@@ -7,6 +7,7 @@ import type { ServerDatabase } from '../dist/db/index.js';
 import { runPgliteMigrations } from '../dist/db/migrate.js';
 import { serverSchema } from '../dist/db/schema.js';
 import type { FetchLike } from '../dist/github/app-client.js';
+import type { GitHubOidcVerifier } from '../dist/github/oidc.js';
 import type { PullRequestWebhookDispatch } from '../dist/github/webhooks.js';
 
 export interface TestServer {
@@ -20,6 +21,7 @@ export async function createTestServer(options?: {
   github?: boolean;
   githubApp?: GitHubAppConfig;
   githubFetch?: FetchLike;
+  oidcVerifier?: GitHubOidcVerifier;
   onPullRequestEvent?: (event: PullRequestWebhookDispatch) => void | Promise<void>;
 }): Promise<TestServer> {
   const client = new PGlite();
@@ -41,6 +43,7 @@ export async function createTestServer(options?: {
     db,
     ...(options?.githubApp ? { githubApp: options.githubApp } : {}),
     ...(options?.githubFetch ? { githubFetch: options.githubFetch } : {}),
+    ...(options?.oidcVerifier ? { oidcVerifier: options.oidcVerifier } : {}),
     ...(options?.onPullRequestEvent ? { onPullRequestEvent: options.onPullRequestEvent } : {}),
     trustedOrigins: authConfig.trustedOrigins,
     capabilities: getAuthCapabilities(authConfig),

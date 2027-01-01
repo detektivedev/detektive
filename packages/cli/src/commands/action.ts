@@ -19,6 +19,7 @@ import {
   writeGitHubStepSummary,
   type GitHubPullRequestContext,
 } from '../github/context.js';
+import { requestGitHubOidcToken } from '../github/oidc.js';
 import {
   buildDiffLineIndex,
   countBlockingFindings,
@@ -57,6 +58,7 @@ export interface ActionCliOptions extends Partial<HarnessCliOptions> {
   githubToken?: string;
   detektiveUrl?: string;
   detektiveToken?: string;
+  useOidc?: boolean;
   strictBackend?: boolean;
   resultPath?: string;
   cwd?: string;
@@ -180,9 +182,24 @@ export async function runGitHubAction(
   const detektiveUrl =
     firstNonEmpty(rawOptions.detektiveUrl, env['DETEKTIVE_URL']) ?? DEFAULT_DETEKTIVE_URL;
   const detektiveToken = firstNonEmpty(rawOptions.detektiveToken, env['DETEKTIVE_TOKEN']);
+  const useOidc = rawOptions.useOidc ?? parseBoolEnv(env['DETEKTIVE_USE_OIDC'], false);
   const resultPathRaw =
     firstNonEmpty(rawOptions.resultPath, env['DETEKTIVE_RESULT_PATH']) ?? DEFAULT_RESULT_PATH;
   const resultPath = resolve(cwd, resultPathRaw);
+
+  const resolveBackendBearerToken = async (): Promise<string | null> => {
+    if (detektiveToken) {
+      return detektiveToken;
+    }
+    if (!useOidc) {
+      return null;
+    }
+    return requestGitHubOidcToken({
+      audience: detektiveUrl,
+      env,
+      fetchImpl,
+    });
+  };
 
   const parsedContext = parseGitHubContext(env);
   if (!parsedContext && !dryRun && !rawOptions.base) {
@@ -298,30 +315,33 @@ export async function runGitHubAction(
     };
 
     // Optional backend learned-suppression lookup before posting PR comments.
-    if (detektiveToken) {
+    if (detektiveToken || useOidc) {
       const candidateFingerprints = result.findings
         .filter((finding) => !finding.suppressed)
         .map((finding) => finding.fingerprint);
       if (candidateFingerprints.length > 0) {
         try {
-          const backendSuppressed = await lookupBackendSuppressions({
-            baseUrl: detektiveUrl,
-            token: detektiveToken,
-            repoId: prCtx.fullName,
-            fingerprints: candidateFingerprints,
-            fetchImpl,
-          });
-          let newlySuppressed = 0;
-          for (const finding of result.findings) {
-            if (!finding.suppressed && backendSuppressed.has(finding.fingerprint.toLowerCase())) {
-              finding.suppressed = true;
-              finding.suppressedReason = 'Suppressed via Detektive backend';
-              newlySuppressed += 1;
+          const bearerToken = await resolveBackendBearerToken();
+          if (bearerToken) {
+            const backendSuppressed = await lookupBackendSuppressions({
+              baseUrl: detektiveUrl,
+              token: bearerToken,
+              repoId: prCtx.fullName,
+              fingerprints: candidateFingerprints,
+              fetchImpl,
+            });
+            let newlySuppressed = 0;
+            for (const finding of result.findings) {
+              if (!finding.suppressed && backendSuppressed.has(finding.fingerprint.toLowerCase())) {
+                finding.suppressed = true;
+                finding.suppressedReason = 'Suppressed via Detektive backend';
+                newlySuppressed += 1;
+              }
             }
-          }
-          if (newlySuppressed > 0) {
-            result.metrics.suppressed += newlySuppressed;
-            result.metrics.posted = result.findings.filter((f) => !f.suppressed).length;
+            if (newlySuppressed > 0) {
+              result.metrics.suppressed += newlySuppressed;
+              result.metrics.posted = result.findings.filter((f) => !f.suppressed).length;
+            }
           }
         } catch (error: unknown) {
           if (strictBackend) {
@@ -374,14 +394,17 @@ export async function runGitHubAction(
     }
 
     // Optional backend review ingestion.
-    if (detektiveToken && !dryRun) {
+    if ((detektiveToken || useOidc) && !dryRun) {
       try {
-        await ingestReviewToBackend({
-          baseUrl: detektiveUrl,
-          token: detektiveToken,
-          result,
-          fetchImpl,
-        });
+        const bearerToken = await resolveBackendBearerToken();
+        if (bearerToken) {
+          await ingestReviewToBackend({
+            baseUrl: detektiveUrl,
+            token: bearerToken,
+            result,
+            fetchImpl,
+          });
+        }
       } catch (error: unknown) {
         if (strictBackend) {
           throw error;
@@ -487,6 +510,8 @@ export function registerActionCommand(program: Command): void {
       '--detektive-token <token>',
       'Detektive API key (dtk_...) for suppressions & review ingest',
     )
+    .option('--use-oidc', 'authenticate to @detektive/server using GitHub Actions OIDC JWT')
+    .option('--no-use-oidc', 'disable GitHub Actions OIDC backend authentication')
     .option('--strict-backend', 'fail the run if Detektive backend calls fail')
     .option('--result-path <path>', 'file path to write ReviewResult JSON')
     .option('--cwd <path>', 'repository directory (defaults to current directory)')

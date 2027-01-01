@@ -14,9 +14,10 @@ import type { AuthCapabilities, AuthInstance } from './auth.js';
 import type { GitHubAppConfig } from './config.js';
 import type { ServerDatabase } from './db/index.js';
 import type { FetchLike } from './github/app-client.js';
+import type { GitHubOidcVerifier } from './github/oidc.js';
 import { registerGitHubRoutes } from './github/routes.js';
 import { handleGitHubWebhook, type PullRequestWebhookDispatch } from './github/webhooks.js';
-import { type AppEnv, requireAuth } from './middleware/auth.js';
+import { type AppEnv, type Principal, requireAuth } from './middleware/auth.js';
 import { formatZodErrors, PROBLEM_CONTENT_TYPE, problemResponse } from './problem.js';
 
 export const openApiConfig = {
@@ -55,10 +56,13 @@ export interface CreateAppOptions {
   db?: ServerDatabase;
   githubApp?: GitHubAppConfig;
   githubFetch?: FetchLike;
+  oidcVerifier?: GitHubOidcVerifier;
   onPullRequestEvent?: (event: PullRequestWebhookDispatch) => void | Promise<void>;
   trustedOrigins?: string[];
   capabilities?: AuthCapabilities;
 }
+
+const MAX_SAFE_ID = 9_007_199_254_740_991;
 
 const problemContent = {
   [PROBLEM_CONTENT_TYPE]: {
@@ -81,6 +85,16 @@ const PrincipalResponse = z
       name: z.string().max(200).nullable(),
       referenceId: z.string().min(1).max(128),
       configId: z.string().min(1).max(128),
+    }),
+    z.object({
+      kind: z.literal('github-oidc'),
+      organizationId: z.string().min(1).max(128),
+      installationId: z.number().int().min(1).max(MAX_SAFE_ID).openapi({ format: 'int64' }),
+      githubRepoId: z.number().int().min(1).max(MAX_SAFE_ID).openapi({ format: 'int64' }),
+      repository: z.string().min(1).max(255),
+      sha: z.string().max(128),
+      ref: z.string().max(255),
+      eventName: z.string().max(64),
     }),
   ])
   .openapi('PrincipalResponse');
@@ -262,9 +276,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono<AppEnv> {
   app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {
     type: 'http',
     scheme: 'bearer',
-    bearerFormat: 'opaque',
+    bearerFormat: 'JWT',
     description:
-      'Detektive API key (dtk_...) or session bearer token sent in the Authorization: Bearer header.',
+      'Detektive API key (dtk_...), Better Auth session bearer token, or GitHub Actions OIDC JWT (RS256, validated per RFC8725 best practices with aud=BETTER_AUTH_URL).',
   });
 
   app.openAPIRegistry.registerComponent('securitySchemes', 'apiKeyAuth', {
@@ -319,8 +333,26 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono<AppEnv> {
     return options.auth.handler(c.req.raw);
   });
 
-  // Protect all versioned API endpoints with unified session / bearer / API key auth.
-  app.use('/v1/*', requireAuth(options.auth));
+  // Protect all versioned API endpoints with unified session / OIDC / bearer / API key auth.
+  app.use(
+    '/v1/*',
+    requireAuth({
+      ...(options.auth ? { auth: options.auth } : {}),
+      ...(options.db ? { db: options.db } : {}),
+      ...(options.oidcVerifier ? { oidcVerifier: options.oidcVerifier } : {}),
+    }),
+  );
+
+  function matchesOidcRepository(principal: Principal, targetRepoOrId: string): boolean {
+    if (principal.kind !== 'github-oidc') {
+      return true;
+    }
+    const normalized = targetRepoOrId.trim().toLowerCase();
+    return (
+      normalized === principal.repository.toLowerCase() ||
+      normalized === String(principal.githubRepoId)
+    );
+  }
 
   app.openapi(getMeRoute, (c) => {
     const principal = c.get('principal');
@@ -332,6 +364,21 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono<AppEnv> {
           email: principal.email,
           name: principal.name,
           activeOrganizationId: principal.activeOrganizationId,
+        },
+        200,
+      );
+    }
+    if (principal.kind === 'github-oidc') {
+      return c.json(
+        {
+          kind: 'github-oidc' as const,
+          organizationId: principal.organizationId,
+          installationId: principal.installationId,
+          githubRepoId: principal.githubRepoId,
+          repository: principal.repository,
+          sha: principal.sha,
+          ref: principal.ref,
+          eventName: principal.eventName,
         },
         200,
       );
@@ -350,18 +397,41 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono<AppEnv> {
 
   app.openapi(createReviewRoute, (c) => {
     const review = c.req.valid('json');
+    const principal = c.get('principal');
+    if (!matchesOidcRepository(principal, review.repo)) {
+      throw new HTTPException(403, {
+        message:
+          'GitHub Actions OIDC token is only authorized to ingest reviews for its own repository.',
+      });
+    }
     // TODO: persist review + findings to Postgres via Drizzle scoped to the authenticated principal/org.
     return c.json({ received: true as const, findings: review.findings.length }, 201);
   });
 
   app.openapi(querySuppressionsRoute, (c) => {
-    // TODO: query stored suppressions for `c.req.valid('json').fingerprints`.
+    const request = c.req.valid('json');
+    const principal = c.get('principal');
+    if (!matchesOidcRepository(principal, request.repoId)) {
+      throw new HTTPException(403, {
+        message:
+          'GitHub Actions OIDC token is only authorized to query suppressions for its own repository.',
+      });
+    }
+    // TODO: query stored suppressions for `request.fingerprints`.
     const body: SuppressionLookupResponse = { suppressed: [] };
     return c.json(body, 200);
   });
 
   app.openapi(lookupSuppressionsRoute, (c) => {
-    // TODO: query stored suppressions for `c.req.valid('json').fingerprints`.
+    const request = c.req.valid('json');
+    const principal = c.get('principal');
+    if (!matchesOidcRepository(principal, request.repoId)) {
+      throw new HTTPException(403, {
+        message:
+          'GitHub Actions OIDC token is only authorized to query suppressions for its own repository.',
+      });
+    }
+    // TODO: query stored suppressions for `request.fingerprints`.
     const body: SuppressionLookupResponse = { suppressed: [] };
     return c.json(body, 200);
   });

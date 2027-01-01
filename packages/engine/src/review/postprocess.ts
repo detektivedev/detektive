@@ -343,7 +343,10 @@ export async function postProcessCandidates(
       rationale: candidate.rationale?.trim().slice(0, 8192),
       confidence: Math.min(1, Math.max(0, candidate.confidence)),
       fingerprint,
-      fixDiff: normalizeFixDiff(candidate.fixDiff),
+      fixDiff:
+        snapped.endLine - snapped.line === claimedEnd - candidate.line
+          ? normalizeFixDiff(candidate.fixDiff)
+          : undefined,
       suppressed: suppressedReason !== undefined,
       suppressedReason,
     });

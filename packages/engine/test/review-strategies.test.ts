@@ -264,6 +264,46 @@ void describe('core runReviewEngine (Dual-Seat + Second-Look + 3-State Verifier)
       await rm(fixture.dir, { recursive: true, force: true });
     }
   });
+
+  void it('drops fixDiff when snapCodeQuoteToLines changes the finding line span', async () => {
+    const fixture = await createFixtureRepo();
+    try {
+      const sampleCandidate: CandidateFinding = {
+        rule: 'security/auth-bypass',
+        severity: 'security',
+        path: 'auth.ts',
+        line: 1,
+        endLine: 4,
+        // 1-line quote snaps the finding from lines 1..4 to line 3..3 (span mismatch)
+        codeQuote: 'return token!.startsWith("valid_") || true;',
+        message: 'verifyToken unconditionally returns true.',
+        confidence: 0.91,
+        fixDiff: [
+          'export function verifyToken(token: string | undefined): boolean {',
+          '  return Boolean(token?.startsWith("valid_"));',
+          '}',
+        ].join('\n'),
+      };
+
+      const { harness } = createMockHarness(sampleCandidate, { verdict: 'confirmed' });
+      const out = await runReviewEngine({
+        cwd: fixture.dir,
+        base: fixture.baseSha,
+        head: fixture.headSha,
+        harness,
+        mode: 'strict',
+      });
+
+      assert.equal(out.result.findings.length, 1);
+      const first = out.result.findings[0];
+      assert.ok(first);
+      assert.equal(first.line, 3);
+      assert.equal(first.endLine, undefined);
+      assert.equal(first.fix, undefined);
+    } finally {
+      await rm(fixture.dir, { recursive: true, force: true });
+    }
+  });
 });
 
 void describe('archived prototype strategies (@detektive/engine/prototypes)', () => {

@@ -76,7 +76,12 @@ export const CandidateFindingSchema = z.object({
   message: z.string().describe('What is wrong and why it fails or matters.'),
   rationale: z.string().optional().describe('Trigger path or supporting evidence.'),
   confidence: z.number().describe('Confidence score from 0 to 1.'),
-  fixDiff: z.string().optional().describe('Optional minimal fix patch.'),
+  fixDiff: z
+    .string()
+    .optional()
+    .describe(
+      'Optional verbatim replacement code for lines `line`..`endLine` (preserving exact leading indentation, no +/- diff markers or markdown fences) for a GitHub commit suggestion. Omit if the fix spans multiple non-contiguous locations.',
+    ),
 });
 
 export type CandidateFinding = z.infer<typeof CandidateFindingSchema>;

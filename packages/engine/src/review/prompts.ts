@@ -11,6 +11,9 @@ const UNTRUSTED_DATA_POLICY = [
 
 const RULE_TAXONOMY_BLOCK = `Choose each finding's "rule" from these canonical IDs (or closest lowercase namespaced equivalent):\n${CANONICAL_RULE_IDS.join(', ')}`;
 
+const SUGGESTED_FIX_RULE =
+  'SUGGESTED FIXES (`fixDiff`): When a clean, drop-in replacement applies directly to the anchored `line`..`endLine` (`codeQuote`) lines, set `fixDiff` to the verbatim replacement code for those exact lines — preserving exact leading indentation, with no `+`/`-`/`@@` diff markers and no markdown fences — so GitHub renders a one-click commit suggestion. Omit `fixDiff` if the fix requires edits across multiple files or non-contiguous lines.';
+
 export function renderPrContextBlocks(opts: {
   readonly prTitle?: string;
   readonly prBody?: string;
@@ -123,6 +126,7 @@ export function buildHighImpactAgenticPrompt(opts: {
     '- Anchor each finding on the changed line in the diff that introduces or triggers the breakage (e.g. the new `require(...)`/import, new API call, or changed logic) when applicable, and cite exact untouched file paths + line numbers in `message` and `rationale`.',
     '- Copy a verbatim `codeQuote` from the anchored file at HEAD.',
     '- Batch related tool calls per turn. Do NOT report minor style or doc nits in this seat — focus on real, ship-stopping bugs.',
+    SUGGESTED_FIX_RULE,
     UNTRUSTED_DATA_POLICY,
     RULE_TAXONOMY_BLOCK,
   ].join('\n\n');
@@ -182,6 +186,7 @@ export function buildThoroughAgenticFinderPrompt(opts: {
     '- The same defect repeated in two different files or functions is TWO findings (one at each place needing a fix).',
     '- Cite exact repo-relative `path`, exact 1-based `line` and `endLine` at HEAD, and a verbatim `codeQuote` from those lines.',
     '- Make each `message` self-contained: state what is wrong, the concrete trigger/scenario, and the consequence (naming exact functions/variables/files).',
+    SUGGESTED_FIX_RULE,
     UNTRUSTED_DATA_POLICY,
     RULE_TAXONOMY_BLOCK,
   ].join('\n\n');
@@ -223,6 +228,7 @@ export function buildSecondLookAgenticPrompt(opts: {
     '5. Tests: broken tests that cannot fail or mock away what they claim to test, leaky test setup/teardown, or missing tests tied to a SPECIFIC new branch, guard, or option introduced by this PR (skip generic "tests should also cover errors/concurrency/edge cases" wishlists).',
     '6. Documentation & Maintainability: stale comments/docs contradicted by the change, misleading names, duplicated helpers, dead code, unused fields/types.',
     'Concrete low-severity issues ARE wanted when a maintainer would act on them. Verify every finding against actual code using your read-only tools before reporting.',
+    SUGGESTED_FIX_RULE,
     UNTRUSTED_DATA_POLICY,
     RULE_TAXONOMY_BLOCK,
   ].join('\n\n');

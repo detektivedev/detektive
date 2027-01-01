@@ -91,14 +91,18 @@ export {
 export { runReviewEngine } from './review/run.js';
 export {
   CANONICAL_RULE_IDS,
+  CODEGRAPH_MODES,
   CandidateFindingSchema,
   CandidateListResponseSchema,
+  isCodeGraphMode,
   isReviewMode,
   REVIEW_MODES,
   VerifierResponseSchema,
   VerifierVerdictSchema,
   type CandidateFinding,
   type CandidateListResponse,
+  type CodeGraphMode,
+  type ReviewCodeGraphSummary,
   type ReviewMode,
   type ReviewRunOptions,
   type ReviewRunOutput,

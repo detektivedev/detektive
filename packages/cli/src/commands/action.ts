@@ -34,6 +34,7 @@ import {
   type FailOnMode,
   type GitHubReviewEvent,
 } from '../github/format.js';
+import { parseCodeGraphMode } from './review.js';
 import {
   createReviewHarness,
   DEFAULT_DETEKTIVE_MODEL,
@@ -48,6 +49,7 @@ export interface ActionCliOptions extends Partial<HarnessCliOptions> {
   repo?: string;
   pr?: string;
   mode?: string;
+  codegraph?: boolean | string;
   budget?: string;
   confidence?: string;
   reviewEvent?: string;
@@ -165,6 +167,7 @@ export async function runGitHubAction(
     firstNonEmpty(rawOptions.cwd, env['DETEKTIVE_WORKING_DIRECTORY']) ?? process.cwd(),
   );
   const mode = parseReviewMode(firstNonEmpty(rawOptions.mode, env['DETEKTIVE_MODE']) ?? 'strict');
+  const codeGraph = parseCodeGraphMode(rawOptions.codegraph ?? env['DETEKTIVE_CODEGRAPH']);
   const failOn = parseFailOn(firstNonEmpty(rawOptions.failOn, env['DETEKTIVE_FAIL_ON']) ?? 'none');
   const reviewEvent = parseReviewEvent(
     firstNonEmpty(rawOptions.reviewEvent, env['DETEKTIVE_REVIEW_EVENT']) ?? 'COMMENT',
@@ -282,6 +285,7 @@ export async function runGitHubAction(
       head: headRef,
       harness,
       mode,
+      codeGraph,
       repo: prCtx.fullName,
       pr: prCtx.prNumber,
       ...(budget !== undefined && Number.isFinite(budget) ? { budget } : {}),
@@ -463,6 +467,8 @@ export function registerActionCommand(program: Command): void {
     .option('--repo <owner/name>', 'override repository slug (defaults to GITHUB_REPOSITORY)')
     .option('--pr <number>', 'override pull request number')
     .option('--mode <mode>', `output strictness mode (${REVIEW_MODES.join('|')})`)
+    .option('--codegraph', 'require CodeGraph static analysis (default: auto)')
+    .option('--no-codegraph', 'disable CodeGraph static analysis')
     .option('--harness <name>', `LLM harness (${listHarnesses().join('|')})`)
     .option('--provider <name>', 'LLM provider (anthropic|openai|google|openrouter|custom)')
     .option('--model <id>', `model id (defaults to ${DEFAULT_DETEKTIVE_MODEL} for detektive)`)

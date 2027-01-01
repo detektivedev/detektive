@@ -13,6 +13,17 @@
  */
 export { createDetektiveHarness } from './harness/detektive.js';
 export {
+  CODEGRAPH_TOOL_NAMES,
+  CodeGraphSession,
+  createCodeGraphPrepareStep,
+  createCodeGraphSession,
+  DEFAULT_CODEGRAPH_DIR_NAME,
+  type CodeGraphSessionOptions,
+  type CodeGraphToolName,
+  type CodeGraphToolPhase,
+  type CreateCodeGraphToolsOptions,
+} from './harness/codegraph.js';
+export {
   createReadOnlyWorkspaceTools,
   DETEKTIVE_READ_ONLY_TOOLS,
   type CreateWorkspaceToolsOptions,
@@ -41,6 +52,7 @@ export type {
   CustomHarnessConfig,
   DefineHarnessInput,
   DetektiveHarnessConfig,
+  ExtraToolsInput,
   Harness,
   HarnessCapabilities,
   HarnessConfig,
@@ -48,6 +60,7 @@ export type {
   HarnessFactory,
   HarnessInfo,
   HarnessPermissionMode,
+  PrepareStepHook,
   ProviderName,
   StructuredOptions,
 } from './types.js';

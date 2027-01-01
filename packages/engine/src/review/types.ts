@@ -17,6 +17,22 @@ export function isReviewMode(value: string): value is ReviewMode {
   return (REVIEW_MODES as readonly string[]).includes(value);
 }
 
+/**
+ * CodeGraph static code-intelligence mode for `@detektive/engine`:
+ * - `'auto'` (default): enable CodeGraph automatically when the harness supports
+ *   injected `extraTools` (e.g. the built-in agentic `detektive` harness), falling
+ *   back to standard workspace tools if indexing fails.
+ * - `'on'`: require CodeGraph; fail fast if the harness does not support `extraTools`
+ *   or if indexing fails.
+ * - `'off'`: disable CodeGraph and use standard read-only workspace tools only.
+ */
+export const CODEGRAPH_MODES = ['auto', 'on', 'off'] as const;
+export type CodeGraphMode = (typeof CODEGRAPH_MODES)[number];
+
+export function isCodeGraphMode(value: string): value is CodeGraphMode {
+  return (CODEGRAPH_MODES as readonly string[]).includes(value);
+}
+
 /** Canonical rule IDs used across prompts and SHA-256 fingerprinting. */
 export const CANONICAL_RULE_IDS = [
   'correctness/null-deref',
@@ -125,7 +141,14 @@ export interface ReviewUsage {
   readonly totalTokens: number;
   readonly llmCalls: number;
   readonly toolCalls: number;
+  readonly graphToolCalls?: number;
   readonly costUsd?: number;
+}
+
+export interface ReviewCodeGraphSummary {
+  readonly enabled: boolean;
+  readonly buildMs: number;
+  readonly toolCalls: number;
 }
 
 export interface ReviewRunOptions {
@@ -135,6 +158,8 @@ export interface ReviewRunOptions {
   readonly harness: Harness;
   /** Output strictness mode: `'strict'` (concise, confirmed-only) or `'lenient'` (exhaustive, keeps uncertain). Defaults to `'lenient'`. */
   readonly mode?: ReviewMode;
+  /** CodeGraph static analysis mode (`'auto'` | `'on'` | `'off'`). Defaults to `'auto'`. */
+  readonly codeGraph?: CodeGraphMode;
   readonly repo?: string;
   readonly pr?: number;
   readonly prTitle?: string;
@@ -156,4 +181,5 @@ export interface ReviewRunOutput {
   readonly sliceCount: number;
   readonly omittedFilesCount: number;
   readonly openedFiles?: readonly string[];
+  readonly codeGraph?: ReviewCodeGraphSummary;
 }

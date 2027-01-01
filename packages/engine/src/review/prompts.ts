@@ -14,6 +14,19 @@ const RULE_TAXONOMY_BLOCK = `Choose each finding's "rule" from these canonical I
 const SUGGESTED_FIX_RULE =
   'SUGGESTED FIXES (`fixDiff`): When a clean, drop-in replacement applies directly to the anchored `line`..`endLine` (`codeQuote`) lines, set `fixDiff` to the verbatim replacement code for those exact lines — preserving exact leading indentation, with no `+`/`-`/`@@` diff markers and no markdown fences — so GitHub renders a one-click commit suggestion. Omit `fixDiff` if the fix requires edits across multiple files or non-contiguous lines.';
 
+const CODEGRAPH_FINDER_WORKFLOW_POLICY = [
+  'MANDATORY CODEGRAPH-FIRST WORKFLOW (ENFORCED BY TOOL GATING):',
+  '- Turn 1: ONLY CodeGraph tools are unlocked (`cg_explore`, `cg_impact`, `cg_query`, `cg_search`). Batch your reconnaissance in Turn 1: call `cg_impact` (dependents, dependencies, cross-tier affected tests) and `cg_explore` on the key changed symbols/flows (returns verbatim source, call paths with guard conditions, dynamic-dispatch hops, and blast radius in ONE call), plus `cg_query` (`callers_of`, `callees_of`, `file_dependents`, `file_dependencies`) as needed.',
+  '- Turn 2: `read_file` and `git_show` unlock (no `grep_search` yet). Skip re-reading symbols whose full source `cg_explore` already returned; use `read_file(path, startLine, endLine)` only for additional files or exact lines needed.',
+  '- Turn 3+: `grep_search` and `list_files` unlock ONLY as a fallback for non-code strings (raw HTTP route paths, config keys, package manifests). Keep using `cg_explore`/`cg_query`/`cg_search` for structural lookups.',
+].join('\n');
+
+const CODEGRAPH_VERIFIER_WORKFLOW_POLICY = [
+  'MANDATORY CODEGRAPH-FIRST VERIFICATION (ENFORCED BY TOOL GATING):',
+  '- Turn 1: CodeGraph tools (`cg_explore`, `cg_impact`, `cg_query`, `cg_search`) plus `read_file` and `git_show` are unlocked (no `grep_search` yet). Use `cg_explore`/`cg_query` to verify callers, callees, guards, and dynamic dispatch, and `read_file`/`git_show` to inspect exact lines.',
+  '- Turn 2+: `grep_search` and `list_files` unlock ONLY as a fallback for non-code strings (raw HTTP route paths, config keys, package manifests).',
+].join('\n');
+
 export function renderPrContextBlocks(opts: {
   readonly prTitle?: string;
   readonly prBody?: string;
@@ -106,20 +119,33 @@ export function buildHighImpactAgenticPrompt(opts: {
   readonly prBlocks: string;
   readonly baseSha: string;
   readonly headSha: string;
+  readonly codeGraph?: boolean;
 }): { system: string; prompt: string } {
   const addedOrRenamed = opts.slice.files
     .filter((f) => f.status === 'added' || f.status === 'renamed')
     .map((f) => `- ${f.path} (${f.status})`);
+  const useCodeGraph = opts.codeGraph === true;
+
+  const toolDesc = useCodeGraph
+    ? 'You have CodeGraph tools (`cg_explore`, `cg_impact`, `cg_query`, `cg_search`) plus read-only workspace tools (`read_file`, `git_show`, `grep_search`, `list_files`) at HEAD.'
+    : 'You have read-only workspace tools (`read_file`, `list_files`, `grep_search`, `git_show`) at HEAD.';
+  const hop1Tools = useCodeGraph
+    ? '`cg_explore`/`cg_query` (or `grep_search` for raw HTTP route strings) and targeted `read_file`'
+    : '`grep_search` and `read_file`';
+  const hop2Tools = useCodeGraph
+    ? '`cg_explore`/`cg_query` (or `grep_search` for non-code config keys)'
+    : '`grep_search`';
 
   const system = [
+    ...(useCodeGraph ? [CODEGRAPH_FINDER_WORKFLOW_POLICY] : []),
     'You are a Staff Engineer conducting Pass 1 Seat A (HIGH-IMPACT / SHIP-STOPPER AUDIT) of a pull request.',
     'A parallel seat and follow-up pass handle broad maintainability, docs, and test coverage — YOUR job is exclusively to uncover high-impact production breakages, especially defects hiding 1–2 hops OUTSIDE the diff in untouched files.',
-    'You have read-only workspace tools (`read_file`, `list_files`, `grep_search`, `git_show`) at HEAD.',
+    toolDesc,
     'MANDATORY INVESTIGATION CHECKLIST (trace outward 1–2 hops with your tools):',
     '1. PACKAGING, EXPORTS & SHIPPABILITY: Inspect <untrusted_package_manifests> (e.g. package.json `files`/`exports`/`dependencies`, Cargo.toml, pyproject.toml, Dockerfile, build/bundle configs). For EVERY newly added or renamed file, import, or dependency, verify it will actually be included in published artifacts, compiled, registered, and resolvable at runtime.',
     '2. 2-HOP CROSS-LAYER & PRECONDITION TRACING: Whenever this change introduces a NEW call or dependency on an existing HTTP endpoint, RPC, service method, store, or helper (especially frontend → backend, caller → handler, worker → queue):',
-    '   - Hop 1: `grep_search` and `read_file` the target handler/implementation in full (even if untouched by this PR!). Check every error return (4xx/5xx/503), nil/null guard, auth check, or feature flag on that path.',
-    '   - Hop 2: For any guard/store/config field that handler requires, `grep_search` where it is initialized/wired at startup (e.g. `main.*`, server bootstrap, DI/config builders). Ask: does this fail in valid deployments where an optional feature or subsystem is disabled?',
+    `   - Hop 1: ${hop1Tools} the target handler/implementation in full (even if untouched by this PR!). Check every error return (4xx/5xx/503), nil/null guard, auth check, or feature flag on that path.`,
+    `   - Hop 2: For any guard/store/config field that handler requires, ${hop2Tools} where it is initialized/wired at startup (e.g. \`main.*\`, server bootstrap, DI/config builders). Ask: does this fail in valid deployments where an optional feature or subsystem is disabled?`,
     '3. RUNTIME, VERSION & PROTOCOL COMPATIBILITY: Check CI workflows, manifest `engines`/versions, and language stdlib APIs against every newly used method, syntax, flag, or wire format (including exact API spelling and supported runtime versions).',
     '4. SEVERE CORRECTNESS, CONCURRENCY & SECURITY: Broken core feature behavior, swallowed errors causing silent corruption/broken state, race conditions, deadlocks, auth/tenant bypass, injection, or resource leaks.',
     'ANCHORING RULE:',
@@ -159,14 +185,27 @@ export function buildThoroughAgenticFinderPrompt(opts: {
   readonly prBlocks: string;
   readonly baseSha: string;
   readonly headSha: string;
+  readonly codeGraph?: boolean;
 }): { system: string; prompt: string } {
+  const useCodeGraph = opts.codeGraph === true;
+  const toolDesc = useCodeGraph
+    ? 'You have CodeGraph tools (`cg_explore`, `cg_impact`, `cg_query`, `cg_search`) plus read-only workspace tools (`read_file`, `git_show`, `grep_search`, `list_files`) mounted at the reviewed HEAD revision.'
+    : 'You have read-only workspace tools (`read_file`, `list_files`, `grep_search`, `git_show`) mounted at the reviewed HEAD revision.';
+  const traceDirective = useCodeGraph
+    ? '2. Trace every change outward: use `cg_explore`, `cg_impact`, and `cg_query` (`callers_of`, `callees_of`, `file_dependents`, `file_dependencies`) to inspect callers, callees, sibling implementations, and tests (falling back to `grep_search` only for non-code strings); use `git_show` with the base SHA when code was modified or removed.'
+    : '2. Trace every change outward: use `grep_search` to inspect callers, sibling implementations, schemas, and tests; use `git_show` with the base SHA when code was modified or removed.';
+  const batchDirective = useCodeGraph
+    ? '3. Batch related `cg_explore` / `cg_query` / `read_file` calls per turn to cover ground efficiently within your tool budget (~8-12 turns).'
+    : '3. Batch related `read_file` / `grep_search` calls per turn to cover ground efficiently within your tool budget (~8-12 turns).';
+
   const system = [
+    ...(useCodeGraph ? [CODEGRAPH_FINDER_WORKFLOW_POLICY] : []),
     'You are an experienced maintainer performing a thorough, system-first code review of one pull request.',
-    'You have read-only workspace tools (`read_file`, `list_files`, `grep_search`, `git_show`) mounted at the reviewed HEAD revision.',
+    toolDesc,
     'HOW TO WORK:',
     '1. Understand the system first: open modified files beyond the diff hunks (and README/design docs if relevant) to learn invariants, neighbors, error handling, and contracts.',
-    '2. Trace every change outward: use `grep_search` to inspect callers, sibling implementations, schemas, and tests; use `git_show` with the base SHA when code was modified or removed.',
-    '3. Batch related `read_file` / `grep_search` calls per turn to cover ground efficiently within your tool budget (~8-12 turns).',
+    traceDirective,
+    batchDirective,
     '4. Audit systematically through ALL 12 review lenses:',
     '   - Fit with design & project rules (departures from stated rules or neighboring patterns)',
     '   - Completeness (stubs, ignored options, unwired exports/registrations, half-finished claims)',
@@ -216,8 +255,11 @@ export function buildSecondLookAgenticPrompt(opts: {
   readonly existingFindings: readonly CandidateFinding[];
   readonly unopenedFiles: readonly string[];
   readonly quietFiles: readonly string[];
+  readonly codeGraph?: boolean;
 }): { system: string; prompt: string } {
+  const useCodeGraph = opts.codeGraph === true;
   const system = [
+    ...(useCodeGraph ? [CODEGRAPH_FINDER_WORKFLOW_POLICY] : []),
     'You are performing Pass 2 (SECOND-LOOK AUDIT) of a pull request to catch what Pass 1 missed.',
     'Findings from Pass 1 are ALREADY RECORDED AND KEPT — do NOT repeat them. Return ONLY NEW findings.',
     'Audit systematically:',
@@ -280,10 +322,17 @@ export function buildVerifierPrompt(opts: {
   readonly diffText: string;
   readonly baseSha: string;
   readonly headSha: string;
+  readonly codeGraph?: boolean;
 }): { system: string; prompt: string } {
+  const useCodeGraph = opts.codeGraph === true;
+  const verifyToolsDesc = useCodeGraph
+    ? 'For each finding, use your CodeGraph tools (`cg_explore`, `cg_impact`, `cg_query`, `cg_search`) and read-only workspace tools (`read_file`, `git_show`, `grep_search`) to inspect the cited code and enough surrounding code (callers, guards, types, tests) to settle the claim.'
+    : 'For each finding, use your read-only tools (`read_file`, `grep_search`, `git_show`) to inspect the cited code and enough surrounding code (callers, guards, types, tests) to settle the claim.';
+
   const system = [
+    ...(useCodeGraph ? [CODEGRAPH_VERIFIER_WORKFLOW_POLICY] : []),
     "You are checking another reviewer's findings on one pull request before they are published. Wrong findings waste time, and so do true duplicates.",
-    'For each finding, use your read-only tools (`read_file`, `grep_search`, `git_show`) to inspect the cited code and enough surrounding code (callers, guards, types, tests) to settle the claim.',
+    verifyToolsDesc,
     'Give each candidateIndex one verdict:',
     '- confirmed: the code shows the problem as described, and it comes from this change or sits in code this change touches.',
     '- rejected: the claim is factually wrong, the stated harm does not follow from the code, the code already handles the case, the issue predates the change in untouched code, it is purely a formatting/style taste preference, or it is a generic "tests should also cover errors/concurrency/edge cases" wishlist not tied to a specific new branch, guard, or broken test in this PR.',

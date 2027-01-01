@@ -1,4 +1,10 @@
-import type { HarnessEvent } from '@detektive/llm';
+import {
+  CODEGRAPH_TOOL_NAMES,
+  createCodeGraphPrepareStep,
+  createCodeGraphSession,
+  type CodeGraphSession,
+  type HarnessEvent,
+} from '@detektive/llm';
 import { ReviewResult, SCHEMA_VERSION } from '@detektive/schema';
 import { planReviewSlices, type ReviewSlice } from '../git/chunker.js';
 import {
@@ -20,6 +26,7 @@ import {
   CandidateListResponseSchema,
   VerifierResponseSchema,
   type CandidateFinding,
+  type CodeGraphMode,
   type ReviewMode,
   type ReviewRunOptions,
   type ReviewRunOutput,
@@ -40,11 +47,14 @@ const DEFAULT_CONFIDENCE_BY_MODE: Record<ReviewMode, number> = {
 const DEFAULT_MAX_TURNS = 12;
 const VERIFIER_BATCH_SIZE = 20;
 
+const CODEGRAPH_TOOL_SET: ReadonlySet<string> = new Set(CODEGRAPH_TOOL_NAMES);
+
 class UsageTracker {
   inputTokens = 0;
   outputTokens = 0;
   llmCalls = 0;
   toolCalls = 0;
+  graphToolCalls = 0;
   costUsd = 0;
   hasCost = false;
   readonly openedFiles = new Set<string>();
@@ -62,6 +72,9 @@ class UsageTracker {
         }
       } else if (event.type === 'tool-start') {
         this.toolCalls += 1;
+        if (CODEGRAPH_TOOL_SET.has(event.tool)) {
+          this.graphToolCalls += 1;
+        }
         if (
           (event.tool === 'read_file' || event.tool === 'git_show') &&
           event.input !== null &&
@@ -89,6 +102,7 @@ class UsageTracker {
       totalTokens: this.inputTokens + this.outputTokens,
       llmCalls: this.llmCalls,
       toolCalls: this.toolCalls,
+      ...(this.graphToolCalls > 0 ? { graphToolCalls: this.graphToolCalls } : {}),
       ...(this.hasCost ? { costUsd: this.costUsd } : {}),
     };
   }
@@ -127,11 +141,29 @@ function preDedupeCandidates(candidates: readonly CandidateFinding[]): Candidate
   return kept.map((k) => k.c);
 }
 
+function buildCodeGraphCallHooks(
+  session: CodeGraphSession | undefined,
+  phase: 'finder' | 'verifier',
+) {
+  if (!session) {
+    return {};
+  }
+  return {
+    extraTools: ({ onEvent }: { readonly onEvent?: ReviewRunOptions['onEvent'] }) =>
+      session.createTools(onEvent !== undefined ? { onEvent } : {}),
+    prepareStep: createCodeGraphPrepareStep(phase),
+  };
+}
+
 async function runFinderCall(
   options: ReviewRunOptions,
   tracker: UsageTracker,
   promptPair: { system: string; prompt: string },
-  opts: { reviewCwd: string; maxTurns: number },
+  opts: {
+    reviewCwd: string;
+    maxTurns: number;
+    codeGraphSession?: CodeGraphSession | undefined;
+  },
 ): Promise<CandidateFinding[]> {
   tracker.llmCalls += 1;
   const response = await options.harness.object({
@@ -142,6 +174,7 @@ async function runFinderCall(
     permissionMode: 'read-only',
     maxTurns: opts.maxTurns,
     onEvent: tracker.handleEvent,
+    ...buildCodeGraphCallHooks(opts.codeGraphSession, 'finder'),
     ...(options.signal !== undefined ? { signal: options.signal } : {}),
   });
   return response.findings
@@ -223,11 +256,14 @@ async function runAgenticVerifier(opts: {
   readonly reviewCwd: string;
   readonly strict: boolean;
   readonly maxTurns: number;
+  readonly codeGraphSession?: CodeGraphSession | undefined;
   readonly runOptions: ReviewRunOptions;
   readonly tracker: UsageTracker;
 }): Promise<CandidateFinding[]> {
   if (opts.candidates.length === 0) return [];
 
+  const codeGraphEnabled = opts.codeGraphSession !== undefined;
+  const verifierHooks = buildCodeGraphCallHooks(opts.codeGraphSession, 'verifier');
   const allVerdicts: VerifierVerdict[] = [];
 
   for (let offset = 0; offset < opts.candidates.length; offset += VERIFIER_BATCH_SIZE) {
@@ -243,6 +279,7 @@ async function runAgenticVerifier(opts: {
       diffText: opts.diffText,
       baseSha: opts.baseSha,
       headSha: opts.headSha,
+      codeGraph: codeGraphEnabled,
     });
 
     opts.tracker.llmCalls += 1;
@@ -254,6 +291,7 @@ async function runAgenticVerifier(opts: {
       permissionMode: 'read-only',
       maxTurns: Math.min(opts.maxTurns, 5),
       onEvent: opts.tracker.handleEvent,
+      ...verifierHooks,
       ...(opts.runOptions.signal !== undefined ? { signal: opts.runOptions.signal } : {}),
     });
 
@@ -291,6 +329,7 @@ async function runAgenticVerifier(opts: {
         diffText: opts.diffText,
         baseSha: opts.baseSha,
         headSha: opts.headSha,
+        codeGraph: codeGraphEnabled,
       });
       opts.tracker.llmCalls += 1;
       const recheckRes = await opts.runOptions.harness.object({
@@ -301,6 +340,7 @@ async function runAgenticVerifier(opts: {
         permissionMode: 'read-only',
         maxTurns: Math.min(opts.maxTurns, 4),
         onEvent: opts.tracker.handleEvent,
+        ...verifierHooks,
         ...(opts.runOptions.signal !== undefined ? { signal: opts.runOptions.signal } : {}),
       });
       for (const rv of recheckRes.verdicts) {
@@ -353,16 +393,26 @@ function renderAllSliceDiffs(slices: readonly ReviewSlice[]): string {
 export async function runReviewEngine(options: ReviewRunOptions): Promise<ReviewRunOutput> {
   const startedAt = Date.now();
   const mode: ReviewMode = options.mode ?? 'lenient';
+  const codeGraphMode: CodeGraphMode = options.codeGraph ?? 'auto';
   const budget = options.budget ?? DEFAULT_BUDGET_BY_MODE[mode];
   const confidenceFloor = options.confidenceFloor ?? DEFAULT_CONFIDENCE_BY_MODE[mode];
   const baseMaxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
   const tracker = new UsageTracker(options.onEvent);
+
+  const supportsExtraTools = options.harness.info.capabilities?.extraTools === true;
+  if (codeGraphMode === 'on' && !supportsExtraTools) {
+    throw new Error(
+      `CodeGraph was explicitly enabled (codeGraph="on"), but harness "${options.harness.info.name}" does not support injected agent tools (requires an agentic harness with capabilities.extraTools, such as "detektive").`,
+    );
+  }
 
   const workspace = await prepareReviewWorkspace({
     cwd: options.cwd,
     base: options.base,
     head: options.head,
   });
+
+  let codeGraphSession: CodeGraphSession | undefined;
 
   try {
     const repoSlug = options.repo ?? workspace.repoSlug ?? 'unknown/unknown';
@@ -412,8 +462,41 @@ export async function runReviewEngine(options: ReviewRunOptions): Promise<Review
         sliceCount: 0,
         omittedFilesCount: collectedDiff.omittedFiles.length,
         openedFiles: [],
+        codeGraph: { enabled: false, buildMs: 0, toolCalls: 0 },
       };
     }
+
+    if (codeGraphMode !== 'off' && supportsExtraTools) {
+      const candidateSession = createCodeGraphSession({
+        cwd: workspace.reviewCwd,
+        baseSha: workspace.mergeBase,
+        changedFiles: collectedDiff.files.filter((f) => f.status !== 'deleted').map((f) => f.path),
+      });
+      tracker.handleEvent({
+        type: 'status',
+        message: 'Stage 1 (CodeGraph): indexing repository structure...',
+      });
+      try {
+        await candidateSession.ensureIndexed(options.signal);
+        codeGraphSession = candidateSession;
+        tracker.handleEvent({
+          type: 'status',
+          message: `Stage 1 (CodeGraph): indexed repository in ${candidateSession.buildMs}ms`,
+        });
+      } catch (error: unknown) {
+        await candidateSession.dispose();
+        if (codeGraphMode === 'on' || options.signal?.aborted) {
+          throw error;
+        }
+        const msg = error instanceof Error ? error.message : String(error);
+        tracker.handleEvent({
+          type: 'status',
+          message: `Stage 1 (CodeGraph): unavailable (${msg}); falling back to standard workspace tools`,
+        });
+      }
+    }
+
+    const codeGraphEnabled = codeGraphSession !== undefined;
 
     const prBlocks = renderPrContextBlocks({
       ...(options.prTitle !== undefined ? { prTitle: options.prTitle } : {}),
@@ -442,8 +525,13 @@ export async function runReviewEngine(options: ReviewRunOptions): Promise<Review
             prBlocks,
             baseSha: workspace.baseSha,
             headSha: workspace.headSha,
+            codeGraph: codeGraphEnabled,
           }),
-          { reviewCwd: workspace.reviewCwd, maxTurns: Math.max(baseMaxTurns, 14) },
+          {
+            reviewCwd: workspace.reviewCwd,
+            maxTurns: Math.max(baseMaxTurns, 14),
+            codeGraphSession,
+          },
         ),
         runFinderCall(
           options,
@@ -453,8 +541,13 @@ export async function runReviewEngine(options: ReviewRunOptions): Promise<Review
             prBlocks,
             baseSha: workspace.baseSha,
             headSha: workspace.headSha,
+            codeGraph: codeGraphEnabled,
           }),
-          { reviewCwd: workspace.reviewCwd, maxTurns: Math.max(baseMaxTurns, 12) },
+          {
+            reviewCwd: workspace.reviewCwd,
+            maxTurns: Math.max(baseMaxTurns, 12),
+            codeGraphSession,
+          },
         ),
       ]);
 
@@ -486,8 +579,13 @@ export async function runReviewEngine(options: ReviewRunOptions): Promise<Review
           existingFindings: pass1Merged,
           unopenedFiles,
           quietFiles,
+          codeGraph: codeGraphEnabled,
         }),
-        { reviewCwd: workspace.reviewCwd, maxTurns: Math.max(baseMaxTurns, 10) },
+        {
+          reviewCwd: workspace.reviewCwd,
+          maxTurns: Math.max(baseMaxTurns, 10),
+          codeGraphSession,
+        },
       );
       rawCandidates.push(...pass2);
     }
@@ -504,6 +602,7 @@ export async function runReviewEngine(options: ReviewRunOptions): Promise<Review
       reviewCwd: workspace.reviewCwd,
       strict: mode === 'strict',
       maxTurns: baseMaxTurns,
+      codeGraphSession,
       runOptions: options,
       tracker,
     });
@@ -548,8 +647,14 @@ export async function runReviewEngine(options: ReviewRunOptions): Promise<Review
       sliceCount: plan.slices.length,
       omittedFilesCount: collectedDiff.omittedFiles.length,
       openedFiles: [...tracker.openedFiles],
+      codeGraph: {
+        enabled: codeGraphEnabled,
+        buildMs: codeGraphSession?.buildMs ?? 0,
+        toolCalls: codeGraphSession?.graphToolCalls ?? 0,
+      },
     };
   } finally {
+    await codeGraphSession?.dispose();
     await workspace.dispose();
   }
 }

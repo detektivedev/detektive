@@ -35,7 +35,27 @@ export interface HarnessCapabilities {
   readonly structuredOutput?: boolean;
   /** Whether the harness emits progress/telemetry events via `onEvent`. */
   readonly events?: boolean;
+  /** Whether the harness supports per-call `extraTools` and `prepareStep` hooks. */
+  readonly extraTools?: boolean;
 }
+
+/**
+ * Additional read-only tools merged into an agentic toolset alongside
+ * Detektive's built-in workspace tools (e.g. CodeGraph or custom query tools).
+ */
+export type ExtraToolsInput =
+  | ToolSet
+  | ((ctx: { readonly cwd: string; readonly onEvent?: CompleteOptions['onEvent'] }) => ToolSet);
+
+/**
+ * Per-step tool-gating hook forwarded to the agentic tool loop
+ * (e.g. restricting `activeTools` on early turns).
+ */
+export type PrepareStepHook = (ctx: {
+  readonly stepNumber: number;
+  readonly maxTurns: number;
+  readonly toolNames: readonly string[];
+}) => { readonly activeTools?: readonly string[] } | undefined;
 
 /** Identity and capability metadata for a live harness instance. */
 export interface HarnessInfo {
@@ -67,6 +87,10 @@ export interface CompleteOptions {
   allowedTools?: readonly string[];
   /** Optional denylist of tool names for agentic harnesses. */
   disallowedTools?: readonly string[];
+  /** Optional additional read-only tools merged into this call's agentic toolset. */
+  extraTools?: ExtraToolsInput;
+  /** Optional per-step tool-gating hook for this call's agentic tool loop. */
+  prepareStep?: PrepareStepHook;
   /** Optional progress callback for streaming text, tool activity, and usage. */
   onEvent?: (event: HarnessEvent) => void;
 }
@@ -120,18 +144,12 @@ export interface DetektiveHarnessConfig {
    * Optional additional read-only tools merged into the agentic toolset alongside
    * Detektive's built-in workspace tools (e.g. code-graph or custom query tools).
    */
-  extraTools?:
-    | ToolSet
-    | ((ctx: { readonly cwd: string; readonly onEvent?: CompleteOptions['onEvent'] }) => ToolSet);
+  extraTools?: ExtraToolsInput;
   /**
    * Optional per-step tool-gating hook forwarded to the agentic tool loop
    * (e.g. restricting `activeTools` on early turns).
    */
-  prepareStep?: (ctx: {
-    readonly stepNumber: number;
-    readonly maxTurns: number;
-    readonly toolNames: readonly string[];
-  }) => { readonly activeTools?: readonly string[] } | undefined;
+  prepareStep?: PrepareStepHook;
   /** Optional pre-configured Vercel AI SDK `LanguageModel` instance (overrides provider/apiKey). */
   languageModel?: LanguageModel;
 }

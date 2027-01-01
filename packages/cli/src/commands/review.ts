@@ -1,6 +1,14 @@
 import type { Command } from 'commander';
 import pc from 'picocolors';
-import { isReviewMode, REVIEW_MODES, runReviewEngine, type ReviewMode } from '@detektive/engine';
+import {
+  CODEGRAPH_MODES,
+  isCodeGraphMode,
+  isReviewMode,
+  REVIEW_MODES,
+  runReviewEngine,
+  type CodeGraphMode,
+  type ReviewMode,
+} from '@detektive/engine';
 import { listHarnesses } from '@detektive/llm';
 import {
   createReviewHarness,
@@ -14,6 +22,7 @@ export interface ReviewOptions extends HarnessCliOptions {
   base: string;
   head: string;
   mode: string;
+  codegraph?: boolean | string;
   budget?: string;
   confidence?: string;
   repo?: string;
@@ -29,8 +38,23 @@ function parseReviewMode(raw: string): ReviewMode {
   throw new Error(`Invalid --mode "${raw}". Expected one of: ${REVIEW_MODES.join(', ')}.`);
 }
 
+export function parseCodeGraphMode(raw: boolean | string | undefined): CodeGraphMode {
+  if (raw === undefined) return 'auto';
+  if (raw === true) return 'on';
+  if (raw === false) return 'off';
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === '' || normalized === 'auto') return 'auto';
+  if (normalized === 'true' || normalized === '1' || normalized === 'yes') return 'on';
+  if (normalized === 'false' || normalized === '0' || normalized === 'no') return 'off';
+  if (isCodeGraphMode(normalized)) {
+    return normalized;
+  }
+  throw new Error(`Invalid --codegraph "${raw}". Expected one of: ${CODEGRAPH_MODES.join(', ')}.`);
+}
+
 export async function runReview(options: ReviewOptions): Promise<void> {
   const mode = parseReviewMode(options.mode);
+  const codeGraph = parseCodeGraphMode(options.codegraph);
   const budget = options.budget !== undefined ? Number.parseInt(options.budget, 10) : undefined;
   const confidenceFloor =
     options.confidence !== undefined ? Number.parseFloat(options.confidence) : undefined;
@@ -54,6 +78,7 @@ export async function runReview(options: ReviewOptions): Promise<void> {
       head: options.head,
       harness,
       mode,
+      codeGraph,
       ...(budget !== undefined && Number.isFinite(budget) ? { budget } : {}),
       ...(confidenceFloor !== undefined && Number.isFinite(confidenceFloor)
         ? { confidenceFloor }
@@ -75,9 +100,12 @@ export async function runReview(options: ReviewOptions): Promise<void> {
     const providerNote =
       harness.info.provider !== undefined ? ` provider=${harness.info.provider}` : '';
     const modelNote = modelLabel !== undefined ? ` model=${modelLabel}` : '';
+    const codeGraphNote = output.codeGraph?.enabled
+      ? ` codegraph=on(${output.codeGraph.buildMs}ms, ${output.codeGraph.toolCalls} calls)`
+      : '';
     console.log(
       pc.dim(
-        `mode=${mode} harness=${harness.info.name}${providerNote}${modelNote} ` +
+        `mode=${mode} harness=${harness.info.name}${providerNote}${modelNote}${codeGraphNote} ` +
           `candidates=${output.candidatesGenerated} verified=${output.candidatesKeptByVerifier} ` +
           `posted=${output.result.metrics.posted} tokens=${output.usage.totalTokens} ` +
           `tools=${output.usage.toolCalls} duration=${output.durationMs}ms`,
@@ -119,6 +147,8 @@ export function registerReviewCommand(program: Command): void {
     .option('--base <ref>', 'base ref to diff against', 'origin/main')
     .option('--head <ref>', 'head ref to review', 'HEAD')
     .option('--mode <mode>', `output strictness mode (${REVIEW_MODES.join('|')})`, 'strict')
+    .option('--codegraph', 'require CodeGraph static analysis (default: auto)')
+    .option('--no-codegraph', 'disable CodeGraph static analysis')
     .option('--harness <name>', `LLM harness (${listHarnesses().join('|')})`, 'detektive')
     .option(
       '--provider <name>',

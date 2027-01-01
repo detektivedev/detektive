@@ -33,6 +33,10 @@ const SKIP_DIRS = new Set([
   '.venv',
 ]);
 
+function isSkippedDirName(name: string): boolean {
+  return SKIP_DIRS.has(name) || name === '.codegraph' || name.startsWith('.codegraph-');
+}
+
 const MAX_READ_BYTES = 32_768;
 const MAX_READ_LINES = 250;
 const MAX_GREP_FILE_BYTES = 512 * 1024;
@@ -170,7 +174,7 @@ async function collectRepoFiles(
     for (const entry of entries) {
       if (results.length >= cap) return;
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) continue;
+        if (isSkippedDirName(entry.name)) continue;
         await walk(path.join(currentAbs, entry.name));
       } else if (entry.isFile()) {
         const rel = toPosixPath(path.relative(rootReal, path.join(currentAbs, entry.name)));
@@ -223,7 +227,7 @@ async function grepWorkspace(
       if (matches.length >= cap) return;
       const fullPath = path.join(currentAbs, entry.name);
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) continue;
+        if (isSkippedDirName(entry.name)) continue;
         await walk(fullPath);
         continue;
       }

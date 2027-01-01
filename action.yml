@@ -15,6 +15,10 @@ inputs:
     description: "Output strictness mode (strict or lenient)."
     required: false
     default: "strict"
+  codegraph:
+    description: "CodeGraph static analysis mode (auto, on, or off)."
+    required: false
+    default: "auto"
   harness:
     description: "LLM harness to run (detektive, claudecode, or opencode)."
     required: false
@@ -127,6 +131,7 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         DETEKTIVE_MODE: ${{ inputs.mode }}
+        DETEKTIVE_CODEGRAPH: ${{ inputs.codegraph }}
         DETEKTIVE_HARNESS: ${{ inputs.harness }}
         DETEKTIVE_PROVIDER: ${{ inputs.provider }}
         DETEKTIVE_MODEL: ${{ inputs.model }}

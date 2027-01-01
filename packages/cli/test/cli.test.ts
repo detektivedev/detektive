@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { parseCodeGraphMode } from '../dist/commands/review.js';
 import { createReviewHarness, parseOpenCodeMode, parsePermissionMode } from '../dist/harness.js';
 import { createProgram, VERSION } from '../dist/program.js';
 
@@ -32,6 +33,16 @@ void describe('@detektive/cli program and options', () => {
     assert.equal(parseOpenCodeMode('auto'), 'auto');
     assert.equal(parseOpenCodeMode('sdk'), 'sdk');
     assert.throws(() => parseOpenCodeMode('invalid'), /Invalid --opencode-mode/);
+
+    assert.equal(parseCodeGraphMode(undefined), 'auto');
+    assert.equal(parseCodeGraphMode(true), 'on');
+    assert.equal(parseCodeGraphMode(false), 'off');
+    assert.equal(parseCodeGraphMode('auto'), 'auto');
+    assert.equal(parseCodeGraphMode('on'), 'on');
+    assert.equal(parseCodeGraphMode('off'), 'off');
+    assert.equal(parseCodeGraphMode('true'), 'on');
+    assert.equal(parseCodeGraphMode('false'), 'off');
+    assert.throws(() => parseCodeGraphMode('invalid'), /Invalid --codegraph/);
   });
 
   void it('rejects non-positive --max-turns and missing provider API key fail-fast', () => {
@@ -76,6 +87,8 @@ void describe('@detektive/cli program and options', () => {
       '--help',
     ]);
     assert.match(helpOut, /--mode <mode>.*strict\|lenient/);
+    assert.match(helpOut, /--codegraph/);
+    assert.match(helpOut, /--no-codegraph/);
     assert.match(helpOut, /--harness <name>/);
     assert.match(helpOut, /--base-url <url>/);
     assert.match(helpOut, /--json/);

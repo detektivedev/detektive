@@ -13,7 +13,9 @@ import { buildStructuredPrompt, parseStructuredOutput, zodToJsonSchema } from '.
 import type {
   CompleteOptions,
   DetektiveHarnessConfig,
+  ExtraToolsInput,
   Harness,
+  PrepareStepHook,
   ProviderName,
   StructuredOptions,
 } from '../types.js';
@@ -151,6 +153,35 @@ function emitUsage(
   });
 }
 
+function materializeExtraTools(
+  input: ExtraToolsInput | undefined,
+  cwd: string,
+  onEvent: CompleteOptions['onEvent'],
+): ToolSet | undefined {
+  if (input === undefined) return undefined;
+  return typeof input === 'function'
+    ? input({ cwd, ...(onEvent !== undefined ? { onEvent } : {}) })
+    : input;
+}
+
+function resolveCombinedActiveTools(
+  configHook: PrepareStepHook | undefined,
+  callHook: PrepareStepHook | undefined,
+  ctx: {
+    readonly stepNumber: number;
+    readonly maxTurns: number;
+    readonly toolNames: readonly string[];
+  },
+): readonly string[] | undefined {
+  const fromConfig = configHook?.(ctx)?.activeTools;
+  const fromCall = callHook?.(ctx)?.activeTools;
+  if (fromConfig !== undefined && fromCall !== undefined) {
+    const callSet = new Set(fromCall);
+    return fromConfig.filter((name) => callSet.has(name));
+  }
+  return fromCall ?? fromConfig;
+}
+
 function resolveActiveTools(
   config: DetektiveHarnessConfig,
   opts: CompleteOptions,
@@ -176,24 +207,20 @@ function resolveActiveTools(
     ...(opts.onEvent !== undefined ? { onEvent: opts.onEvent } : {}),
   });
 
-  const rawExtra =
-    typeof config.extraTools === 'function'
-      ? config.extraTools({
-          cwd,
-          ...(opts.onEvent !== undefined ? { onEvent: opts.onEvent } : {}),
-        })
-      : config.extraTools;
-
   const tools: ToolSet = { ...baseTools };
-  if (rawExtra) {
-    const allowedSet = allowedTools !== undefined ? new Set(allowedTools) : undefined;
-    const disallowedSet = new Set(disallowedTools ?? []);
+  const allowedSet = allowedTools !== undefined ? new Set(allowedTools) : undefined;
+  const disallowedSet = new Set(disallowedTools ?? []);
+  const mergeExtra = (rawExtra: ToolSet | undefined): void => {
+    if (!rawExtra) return;
     for (const [name, definition] of Object.entries(rawExtra)) {
       if (disallowedSet.has(name)) continue;
       if (allowedSet !== undefined && !allowedSet.has(name)) continue;
       tools[name] = definition;
     }
-  }
+  };
+
+  mergeExtra(materializeExtraTools(config.extraTools, cwd, opts.onEvent));
+  mergeExtra(materializeExtraTools(opts.extraTools, cwd, opts.onEvent));
 
   if (Object.keys(tools).length === 0) {
     return undefined;
@@ -277,6 +304,7 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
         agentic,
         structuredOutput: true,
         events: true,
+        extraTools: agentic,
       },
     },
     config: configSnapshot,
@@ -306,9 +334,13 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
           if (disableOnLastStep && stepNumber >= maxTurns - 1) {
             return { activeTools: [] };
           }
-          const custom = config.prepareStep?.({ stepNumber, maxTurns, toolNames });
-          if (custom?.activeTools !== undefined) {
-            const valid = custom.activeTools.filter((name) => name in tools);
+          const active = resolveCombinedActiveTools(config.prepareStep, opts.prepareStep, {
+            stepNumber,
+            maxTurns,
+            toolNames,
+          });
+          if (active !== undefined) {
+            const valid = active.filter((name) => name in tools);
             return { activeTools: valid };
           }
           return {};
@@ -375,9 +407,13 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
           if (disableOnLastStep && stepNumber >= maxTurns - 1) {
             return { activeTools: [] };
           }
-          const custom = config.prepareStep?.({ stepNumber, maxTurns, toolNames });
-          if (custom?.activeTools !== undefined) {
-            const valid = custom.activeTools.filter((name) => name in tools);
+          const active = resolveCombinedActiveTools(config.prepareStep, opts.prepareStep, {
+            stepNumber,
+            maxTurns,
+            toolNames,
+          });
+          if (active !== undefined) {
+            const valid = active.filter((name) => name in tools);
             return { activeTools: valid };
           }
           return {};
@@ -392,7 +428,9 @@ export function createDetektiveHarness(config: DetektiveHarnessConfig): Harness 
           prompt: buildStructuredPrompt(prompt, jsonSchema),
           tools,
           stopWhen: stepCountIs(maxTurns),
-          ...(config.prepareStep !== undefined ? { prepareStep: buildPrepareStep(false) } : {}),
+          ...(config.prepareStep !== undefined || opts.prepareStep !== undefined
+            ? { prepareStep: buildPrepareStep(false) }
+            : {}),
         });
         emitUsage(onEvent, raw.usage);
 

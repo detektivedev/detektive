@@ -83,6 +83,7 @@
     "@ai-sdk/anthropic": "^4.0.125",
     "@ai-sdk/google": "^4.0.146",
     "@ai-sdk/openai": "^4.0.141",
+    "@colbymchenry/codegraph": "^1.6.7",
     "@detektive/schema": "workspace:*",
     "ai": "^7.1.15",
     "zod": "^4.6.7"

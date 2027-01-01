@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import { API_KEY_PREFIX, type AuthInstance } from '../auth.js';
 import type { ServerDatabase } from '../db/index.js';
 import {
+  type GitHubOidcClaims,
   GitHubOidcError,
   type GitHubOidcVerifier,
   isLikelyCompactJwt,
@@ -173,38 +174,50 @@ export function requireAuth(options: RequireAuthOptions = {}): MiddlewareHandler
       if (oidcVerifier && db && isLikelyCompactJwt(bearerToken)) {
         const unverifiedIssuer = peekJwtIssuer(bearerToken);
         if (unverifiedIssuer?.replace(/\/+$/, '') === oidcVerifier.issuer) {
+          let claims: GitHubOidcClaims;
           try {
-            const claims = await oidcVerifier.verify(bearerToken);
-            const tenant = await resolveGitHubOidcTenant(db, claims);
-            if (!tenant) {
+            claims = await oidcVerifier.verify(bearerToken);
+          } catch (error: unknown) {
+            if (
+              !(error instanceof GitHubOidcError) ||
+              error.code === 'jwks_fetch_failed' ||
+              error.code === 'jwks_empty'
+            ) {
               return problemResponse(c, {
-                status: 403,
-                slug: 'repository-not-linked',
-                title: 'Repository Not Linked',
+                status: 503,
+                slug: 'oidc-jwks-unavailable',
+                title: 'OIDC Verification Unavailable',
                 detail:
-                  'This GitHub repository is not linked to an active Detektive workspace or its installation is suspended.',
+                  'Unable to reach GitHub Actions JWKS to verify the OIDC token. Retry shortly.',
               });
             }
-            c.set('principal', {
-              kind: 'github-oidc',
-              organizationId: tenant.organizationId,
-              installationId: tenant.installationId,
-              githubRepoId: tenant.githubRepoId,
-              repository: tenant.repository,
-              sha: claims.sha,
-              ref: claims.ref,
-              eventName: claims.eventName,
-              subject: claims.subject,
-            });
-            await next();
-            return undefined;
-          } catch (error: unknown) {
-            const detail =
-              error instanceof GitHubOidcError
-                ? error.message
-                : 'Invalid or expired GitHub Actions OIDC token.';
-            return unauthorizedResponse(c, detail);
+            return unauthorizedResponse(c, error.message);
           }
+
+          const tenant = await resolveGitHubOidcTenant(db, claims);
+          if (!tenant) {
+            return problemResponse(c, {
+              status: 403,
+              slug: 'repository-not-linked',
+              title: 'Repository Not Linked',
+              detail:
+                'This GitHub repository is not linked to an active Detektive workspace or its installation is suspended.',
+            });
+          }
+
+          c.set('principal', {
+            kind: 'github-oidc',
+            organizationId: tenant.organizationId,
+            installationId: tenant.installationId,
+            githubRepoId: tenant.githubRepoId,
+            repository: tenant.repository,
+            sha: claims.sha,
+            ref: claims.ref,
+            eventName: claims.eventName,
+            subject: claims.subject,
+          });
+          await next();
+          return undefined;
         }
       }
 

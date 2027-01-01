@@ -116,13 +116,20 @@ export function peekJwtIssuer(token: string): string | null {
 }
 
 function matchesAudience(rawAud: unknown, expectedNormalized: string): string | null {
+  if (!expectedNormalized) {
+    return null;
+  }
   if (typeof rawAud === 'string') {
-    return normalizeUrl(rawAud) === expectedNormalized ? rawAud : null;
+    const normalized = normalizeUrl(rawAud);
+    return normalized.length > 0 && normalized === expectedNormalized ? rawAud : null;
   }
   if (Array.isArray(rawAud)) {
     for (const item of rawAud) {
-      if (typeof item === 'string' && normalizeUrl(item) === expectedNormalized) {
-        return item;
+      if (typeof item === 'string') {
+        const normalized = normalizeUrl(item);
+        if (normalized.length > 0 && normalized === expectedNormalized) {
+          return item;
+        }
       }
     }
   }
@@ -142,6 +149,12 @@ export class GitHubOidcError extends Error {
 export function createGitHubOidcVerifier(options: GitHubOidcVerifierOptions): GitHubOidcVerifier {
   const issuer = normalizeUrl(options.issuer ?? GITHUB_OIDC_ISSUER);
   const expectedAudience = normalizeUrl(options.expectedAudience);
+  if (!issuer) {
+    throw new Error('GitHub OIDC verifier requires a non-empty issuer.');
+  }
+  if (!expectedAudience) {
+    throw new Error('GitHub OIDC verifier requires a non-empty expectedAudience.');
+  }
   const jwksUrl = options.jwksUrl ?? GITHUB_OIDC_JWKS_URL;
   const jwksCacheTtlMs = options.jwksCacheTtlMs ?? 60 * 60 * 1000;
   const minRefreshIntervalMs = options.minRefreshIntervalMs ?? 60 * 1000;
@@ -151,16 +164,10 @@ export function createGitHubOidcVerifier(options: GitHubOidcVerifierOptions): Gi
 
   let cachedKeys = new Map<string, KeyObject>();
   let lastFetchedMs = 0;
+  let lastRefreshAttemptMs = 0;
+  let inFlightRefresh: Promise<void> | null = null;
 
-  async function refreshJwks(force: boolean): Promise<void> {
-    const nowMs = Date.now();
-    if (!force && cachedKeys.size > 0 && nowMs - lastFetchedMs < jwksCacheTtlMs) {
-      return;
-    }
-    if (force && lastFetchedMs > 0 && nowMs - lastFetchedMs < minRefreshIntervalMs) {
-      return;
-    }
-
+  async function fetchAndStoreJwks(): Promise<void> {
     const res = await fetchImpl(jwksUrl, {
       method: 'GET',
       headers: { Accept: 'application/json', 'User-Agent': 'detektive-server' },
@@ -207,7 +214,34 @@ export function createGitHubOidcVerifier(options: GitHubOidcVerifierOptions): Gi
     }
 
     cachedKeys = nextKeys;
-    lastFetchedMs = nowMs;
+    lastFetchedMs = Date.now();
+  }
+
+  async function refreshJwks(force: boolean): Promise<void> {
+    if (inFlightRefresh) {
+      await inFlightRefresh;
+      return;
+    }
+
+    const nowMs = Date.now();
+    if (!force && cachedKeys.size > 0 && nowMs - lastFetchedMs < jwksCacheTtlMs) {
+      return;
+    }
+    if (lastRefreshAttemptMs > 0 && nowMs - lastRefreshAttemptMs < minRefreshIntervalMs) {
+      if (cachedKeys.size > 0) {
+        return;
+      }
+      throw new GitHubOidcError(
+        'jwks_fetch_failed',
+        'GitHub Actions JWKS refresh is temporarily in cooldown after a recent failure.',
+      );
+    }
+
+    lastRefreshAttemptMs = nowMs;
+    inFlightRefresh = fetchAndStoreJwks().finally(() => {
+      inFlightRefresh = null;
+    });
+    await inFlightRefresh;
   }
 
   async function getSigningKey(kid: string): Promise<KeyObject> {
@@ -220,7 +254,7 @@ export function createGitHubOidcVerifier(options: GitHubOidcVerifierOptions): Gi
     await refreshJwks(true);
     const refreshed = cachedKeys.get(kid);
     if (!refreshed) {
-      throw new GitHubOidcError('unknown_kid', `Unknown GitHub OIDC signing key "${kid}".`);
+      throw new GitHubOidcError('unknown_kid', 'Unknown GitHub OIDC signing key.');
     }
     return refreshed;
   }
@@ -239,8 +273,8 @@ export function createGitHubOidcVerifier(options: GitHubOidcVerifierOptions): Gi
       if (header?.alg !== 'RS256') {
         throw new GitHubOidcError('unsupported_alg', 'GitHub OIDC JWT must use RS256.');
       }
-      if (typeof header.kid !== 'string' || header.kid.length === 0) {
-        throw new GitHubOidcError('missing_kid', 'GitHub OIDC JWT header is missing kid.');
+      if (typeof header.kid !== 'string' || header.kid.length === 0 || header.kid.length > 128) {
+        throw new GitHubOidcError('missing_kid', 'GitHub OIDC JWT header has an invalid kid.');
       }
 
       if (!BASE64URL_PART_RE.test(sigSeg)) {
@@ -363,6 +397,7 @@ export async function resolveGitHubOidcTenant(
     organizationId: row.organizationId,
     installationId: row.installationId,
     githubRepoId: row.githubRepoId,
-    repository: row.fullName,
+    // Prefer the GitHub-signed slug paired with the immutable repository_id so repo renames never break OIDC.
+    repository: claims.repository,
   };
 }

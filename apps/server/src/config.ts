@@ -26,6 +26,11 @@ export interface ServerConfig {
 const DEV_DATABASE_URL = 'postgresql://detektive:detektive@localhost:5432/detektive';
 const DEV_AUTH_SECRET = 'detektive-dev-only-secret-change-before-production-32bytes';
 
+function nonEmpty(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : undefined;
+}
+
 function parseOrigins(raw: string | undefined): string[] {
   if (!raw?.trim()) {
     return ['http://localhost:4200'];
@@ -47,12 +52,12 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     );
   }
 
-  const databaseUrl = env.DATABASE_URL?.trim();
+  const databaseUrl = nonEmpty(env.DATABASE_URL);
   if (!databaseUrl && isProduction) {
     throw new Error('DATABASE_URL is required when NODE_ENV=production.');
   }
 
-  const authSecret = env.BETTER_AUTH_SECRET?.trim();
+  const authSecret = nonEmpty(env.BETTER_AUTH_SECRET);
   if (!authSecret && isProduction) {
     throw new Error('BETTER_AUTH_SECRET is required when NODE_ENV=production.');
   }
@@ -62,22 +67,25 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     );
   }
 
-  const authBaseUrl = env.BETTER_AUTH_URL?.trim() ?? `http://localhost:${port}`;
-  const oidcAudience = env.GITHUB_OIDC_AUDIENCE?.trim() ?? authBaseUrl;
+  const authBaseUrl = nonEmpty(env.BETTER_AUTH_URL) ?? `http://localhost:${port}`;
+  const oidcAudience = nonEmpty(env.GITHUB_OIDC_AUDIENCE) ?? authBaseUrl;
   const trustedOrigins = parseOrigins(env.WEB_ORIGIN);
 
-  const githubClientId = env.GITHUB_CLIENT_ID?.trim();
-  const githubClientSecret = env.GITHUB_CLIENT_SECRET?.trim();
+  const githubClientId = nonEmpty(env.GITHUB_CLIENT_ID);
+  const githubClientSecret = nonEmpty(env.GITHUB_CLIENT_SECRET);
   const github =
     githubClientId && githubClientSecret
       ? { clientId: githubClientId, clientSecret: githubClientSecret }
       : undefined;
 
-  const githubAppId = env.GITHUB_APP_ID?.trim();
-  const githubAppSlug = env.GITHUB_APP_SLUG?.trim();
-  const githubAppPrivateKey = env.GITHUB_APP_PRIVATE_KEY?.trim();
-  const githubAppWebhookSecret = env.GITHUB_APP_WEBHOOK_SECRET?.trim();
-  const githubApiUrl = (env.GITHUB_API_URL?.trim() ?? 'https://api.github.com').replace(/\/+$/, '');
+  const githubAppId = nonEmpty(env.GITHUB_APP_ID);
+  const githubAppSlug = nonEmpty(env.GITHUB_APP_SLUG);
+  const githubAppPrivateKey = nonEmpty(env.GITHUB_APP_PRIVATE_KEY);
+  const githubAppWebhookSecret = nonEmpty(env.GITHUB_APP_WEBHOOK_SECRET);
+  const githubApiUrl = (nonEmpty(env.GITHUB_API_URL) ?? 'https://api.github.com').replace(
+    /\/+$/,
+    '',
+  );
   const githubApp =
     githubAppId && githubAppSlug && githubAppPrivateKey && githubAppWebhookSecret
       ? {

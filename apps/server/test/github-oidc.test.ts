@@ -9,6 +9,7 @@ import {
 } from '@detektive/schema';
 import { computeFingerprint } from '@detektive/schema/node';
 import { eq } from 'drizzle-orm';
+import { loadServerConfig } from '../dist/config.js';
 import { githubInstallation, githubRepository, organization } from '../dist/db/schema.js';
 import { createGitHubOidcVerifier, GITHUB_OIDC_ISSUER } from '../dist/github/oidc.js';
 import { createTestServer, type TestServer } from './helpers.ts';
@@ -269,5 +270,98 @@ void describe('GitHub Actions OIDC authentication & repo isolation', () => {
     });
     assert.equal(res.status, 200);
     assert.ok(jwksFetchCount > fetchesBefore, 'expected JWKS refresh on unknown kid');
+  });
+
+  void it('allows renamed repositories via immutable repository_id and GitHub-signed repository claim', async () => {
+    const renamedToken = mintValidToken({ repository: 'acme-corp/payments-v2' });
+    const reviewRes = await server.app.request('/v1/reviews', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${renamedToken}` },
+      body: JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        repo: 'acme-corp/payments-v2',
+        pr: 43,
+        commit: 'def5678',
+        createdAt: '2026-12-31T00:00:00Z',
+        findings: [],
+        metrics: { posted: 0, suppressed: 0, budget: 10, confidenceFloor: 0.7 },
+      }),
+    });
+    assert.equal(reviewRes.status, 201);
+  });
+
+  void it('returns valid ProblemDetails on oversized untrusted kid without reflecting it', async () => {
+    const oversizedKid = 'k'.repeat(1500);
+    const badToken = mintValidToken({}, key1, { kid: oversizedKid });
+    const res = await server.app.request('/v1/me', {
+      headers: { Authorization: `Bearer ${badToken}` },
+    });
+    assert.equal(res.status, 401);
+    const problem = ProblemDetails.parse(await res.json());
+    assert.ok((problem.detail?.length ?? 0) <= 1000);
+    assert.equal(problem.detail?.includes(oversizedKid), false);
+  });
+
+  void it('falls back to authBaseUrl on blank GITHUB_OIDC_AUDIENCE and rejects empty verifier config', () => {
+    const cfg = loadServerConfig({
+      PORT: '3000',
+      BETTER_AUTH_SECRET: 'test-only-secret-at-least-32-chars-long',
+      BETTER_AUTH_URL: '   ',
+      GITHUB_OIDC_AUDIENCE: '',
+    });
+    assert.equal(cfg.authBaseUrl, 'http://localhost:3000');
+    assert.equal(cfg.oidcAudience, 'http://localhost:3000');
+
+    assert.throws(
+      () => createGitHubOidcVerifier({ expectedAudience: '   ' }),
+      /non-empty expectedAudience/,
+    );
+    assert.throws(
+      () => createGitHubOidcVerifier({ expectedAudience: '///' }),
+      /non-empty expectedAudience/,
+    );
+    assert.throws(
+      () => createGitHubOidcVerifier({ expectedAudience: 'https://api.detektive.dev', issuer: '' }),
+      /non-empty issuer/,
+    );
+  });
+
+  void it('coalesces concurrent JWKS refreshes and returns 503 on JWKS outages with cooldown', async () => {
+    let outboundCalls = 0;
+    const failingVerifier = createGitHubOidcVerifier({
+      expectedAudience: 'https://api.detektive.dev',
+      minRefreshIntervalMs: 60_000,
+      nowSeconds: () => fixedNow,
+      fetchImpl: async () => {
+        outboundCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return new Response('Upstream error', { status: 502 });
+      },
+    });
+
+    const outageServer = await createTestServer({ oidcVerifier: failingVerifier });
+    try {
+      const token = mintValidToken();
+      const responses = await Promise.all([
+        outageServer.app.request('/v1/me', { headers: { Authorization: `Bearer ${token}` } }),
+        outageServer.app.request('/v1/me', { headers: { Authorization: `Bearer ${token}` } }),
+        outageServer.app.request('/v1/me', { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      for (const res of responses) {
+        assert.equal(res.status, 503);
+        const problem = ProblemDetails.parse(await res.json());
+        assert.equal(problem.status, 503);
+      }
+      assert.equal(outboundCalls, 1, 'concurrent requests must share one in-flight JWKS fetch');
+
+      // Immediate retry during cooldown must not hit upstream again.
+      const retryRes = await outageServer.app.request('/v1/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(retryRes.status, 503);
+      assert.equal(outboundCalls, 1, 'cooldown must suppress repeated fetches after failure');
+    } finally {
+      await outageServer.close();
+    }
   });
 });
